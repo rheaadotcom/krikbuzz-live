@@ -4,26 +4,29 @@ import { CanvasTexture, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, 
 // The grain and the recessed stitch holes affect both colour and specular highlights.
 function leather() {
   const canvas = document.createElement('canvas')
-  canvas.width = 2048
-  canvas.height = 1024
+  canvas.width = 1024
+  canvas.height = 512
   const ctx = canvas.getContext('2d')!
   let seed = 27
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
-  const image = ctx.createImageData(2048, 1024)
-  for (let i = 0; i < image.data.length; i += 4) {
-    const v = 190 + random() * 65
-    image.data.set([v, v, v, 255], i)
+  // One deterministic pass, with deeper pores scattered through the fine grain.
+  const image = ctx.createImageData(canvas.width, canvas.height)
+  const pixels = new Uint32Array(image.data.buffer)
+  for (let i = 0; i < pixels.length; i++) {
+    seed = Math.imul(seed, 1664525) + 1013904223
+    const grain = 206 + (seed >>> 27) - ((seed & 0xf000) === 0 ? 46 : 0)
+    pixels[i] = 0xff000000 | grain * 0x010101
   }
   ctx.putImageData(image, 0, 0)
-  for (let i = 0; i < 80000; i++) {
-    ctx.fillStyle = 'rgba(20,10,5,0.16)'
-    ctx.beginPath()
-    ctx.ellipse(random()*2048, random()*1024, random()*4, random()*2, random()*3, 0, Math.PI*2)
-    ctx.fill()
-  }
+  ctx.scale(.5,.5)
+  const shadow = ctx.createLinearGradient(0, 462, 0, 562)
+  shadow.addColorStop(0, '#1a060300')
+  shadow.addColorStop(.5, '#1a06037d')
+  shadow.addColorStop(1, '#1a060300')
+  ctx.fillStyle = shadow
+  ctx.fillRect(0,462,2048,100)
   for (const row of [-3,-2,-1,1,2,3]) {
     const y = 512 + row * 12
-    ctx.fillStyle = '#14060160'
+    ctx.fillStyle = '#14060190'
     ctx.fillRect(0, y-4, 2048, 8)
     for (let i=0; i<80; i++) {
       ctx.beginPath()
@@ -34,7 +37,7 @@ function leather() {
   }
   ctx.fillStyle = '#380903'
   ctx.fillRect(0, 509, 2048, 6)
-  ctx.fillStyle = '#16030188'
+  ctx.fillStyle = '#16030169'
   for (const x of [512,1536]) ctx.fillRect(x, 0, 3, 1024)
   const map = new CanvasTexture(canvas)
   map.wrapS = RepeatWrapping
@@ -42,9 +45,9 @@ function leather() {
   return map
 }
 
-function seam() {
-  const thread = new SphereGeometry(1, 10, 6)
-  const cotton = new MeshStandardMaterial({color: '#fff1cb', roughness: .74})
+function seam(mobile: boolean) {
+  const thread = new SphereGeometry(1, mobile ? 5 : 7, 4)
+  const cotton = new MeshStandardMaterial({color: '#ffedcd', roughness: .83})
   const mesh = new InstancedMesh(thread, cotton, 480)
   const stitch = new Object3D()
   const tilt = new Matrix4()
@@ -53,8 +56,8 @@ function seam() {
     const latitude = row * Math.PI * 12/1024
     for (let i=0; i<80; i++) {
       stitch.position.set(0, Math.sin(latitude), Math.cos(latitude)+.002)
-      stitch.scale.set(.039,.011,.014)
-      stitch.rotation.set(-latitude, 0, Math.sign(row)*.14)
+      stitch.scale.set(.040,.012,.016)
+      stitch.rotation.set(-latitude, 0, Math.sign(row)*.19)
       stitch.updateMatrix()
       tilt.makeRotationY((i+.5)*Math.PI/40)
       mesh.setMatrixAt(n++, tilt.multiply(stitch.matrix))
@@ -63,25 +66,25 @@ function seam() {
   return mesh
 }
 
-export default function Ball() {
+export default function Ball({mobile}: {mobile: boolean}) {
   const map = useMemo(() => leather(), [])
-  const stitches = useMemo(() => seam(), [])
+  const stitches = useMemo(() => seam(mobile), [mobile])
+  useEffect(() => () => map.dispose(), [map])
   useEffect(() => () => {
-    map.dispose()
     stitches.dispose()
     stitches.geometry.dispose()
     stitches.material.dispose()
-  }, [map, stitches])
+  }, [stitches])
 
   return <>
     <mesh>
-      <sphereGeometry args={[1, 96, 64]} />
-      <meshStandardMaterial color="#dc1610" map={map} bumpMap={map} bumpScale={.6}
-        roughness={.33} metalness={.09} />
+      <sphereGeometry args={[1, mobile ? 56 : 80, mobile ? 36 : 52]} />
+      <meshStandardMaterial color="#ca150e" map={map} bumpMap={map} bumpScale={mobile ? .43 : .84}
+        roughness={.35} metalness={.045} />
     </mesh>
     <primitive object={stitches} />
     {[-.008,.008].map(y => <mesh key={y} rotation-x={Math.PI/2} position-y={y}>
-      <torusGeometry args={[1, .009, 8, 128]} />
+      <torusGeometry args={[1, .01, 5, mobile ? 64 : 96]} />
       <meshStandardMaterial color="#9a1005" roughness={.35} />
     </mesh>)}
   </>

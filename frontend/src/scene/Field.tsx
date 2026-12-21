@@ -7,9 +7,9 @@ import Ball from './Ball'
 // Project the stadium plate over a curved grandstand and a receding outfield.
 // A shared horizon edge keeps the two surfaces joined during camera moves.
 function Ground({mobile}: {mobile: boolean}) {
-  const map = useTexture('/scene/ground.jpg')
+  const map = useTexture('/scene/ground.webp')
   const surface = useMemo(() => {
-    const geometry = new PlaneGeometry(1, 1, 48, 32)
+    const geometry = new PlaneGeometry(1, 1, 16, 32)
     const {position, uv} = geometry.attributes
     for (let i = 0; i < position.count; ++i) {
       const x = position.getX(i)
@@ -31,11 +31,12 @@ function Scene({ stop }: {stop: () => void}) {
   const {width, height} = useThree(s => s.size)
   const gl = useThree(s => s.gl)
   const mobile = width < 760
-  const radius = mobile ? 96 : Math.min(width*.32, height*.49)*.44
+  const radius = mobile ? 99 : Math.min(width*.33, height*.51)*.44
   const ball = useRef<Group>(null)
   const cursor = useMemo(() => new Vector2(), [])
   const time = useRef(0)
   const slow = useRef(0)
+  const scroll = useRef(0)
   useEffect(() => {
     function move(e: PointerEvent) {
       if (e.pointerType === 'mouse') cursor.set(2*e.clientX/innerWidth-1, 1-2*e.clientY/innerHeight)
@@ -53,23 +54,25 @@ function Scene({ stop }: {stop: () => void}) {
     if (slow.current > 30) return stop()
     const dt = Math.min(delta,.05)
     const t = time.current += dt
-    camera.rotation.y = MathUtils.damp(camera.rotation.y, .009*cursor.x+.0015*Math.sin(t), 4, dt)
-    camera.rotation.x = MathUtils.damp(camera.rotation.x, -.007*cursor.y, 4, dt)
+    const progress = scroll.current = MathUtils.damp(scroll.current, MathUtils.clamp(scrollY/height, 0, 1), 8, dt)
+    camera.rotation.y = MathUtils.damp(camera.rotation.y, .006*cursor.x+.001*Math.sin(t), 4, dt)
+    camera.rotation.x = MathUtils.damp(camera.rotation.x, -.005*cursor.y+.003*progress, 4, dt)
     const b = ball.current!
-    b.rotation.set(.35 + camera.rotation.x*24 + .08*Math.sin(t*.65), t*.23,
-      .88 + .105*Math.sin(t*.75) + camera.rotation.y*14, 'ZXY')
-    b.position.y = (mobile ? height/2-195 : height*.06) + radius*.042*Math.sin(t*1.1)
+    b.rotation.set(.265 + camera.rotation.x*24 + .07*Math.sin(t*.65), t*.16 + progress*1.8,
+      .86 + .095*Math.sin(t*.75) + camera.rotation.y*18 - progress*.55, 'ZXY')
+    b.position.y = (mobile ? height/2-191 : height*.065) + radius*(.035*Math.sin(t*1.1) - progress*.24)
+    b.scale.setScalar(radius * (1 + progress*.12))
   })
   return <>
     <group scale={[width*1.035, height*1.035, height]}>
       <Ground mobile={mobile} />
     </group>
-    <ambientLight intensity={.32} />
-    <directionalLight position={[-5,6,3]} intensity={3.9} color="#ffefe4" />
-    <directionalLight position={[4,3,-3]} intensity={12} color="#ffad6c" />
-    <directionalLight position={[-4,-1,-4]} intensity={6} color="#ff792b" />
-    <group ref={ball} position={[width*(mobile ? .1 : .25),0,radius*1.2]} scale={radius}>
-      <Ball />
+    <hemisphereLight args={['#faebe0', '#9e7770', .4]} />
+    <directionalLight position={[-5,6,3]} intensity={3.7} color="#fff6f1" />
+    <directionalLight position={[4,3,-4]} intensity={13} color="#ffb671" />
+    <directionalLight position={[-4,-1,-5]} intensity={7} color="#ff792b" />
+    <group ref={ball} position={[width*(mobile ? .055 : .255),0,radius*1.2]} scale={radius}>
+      <Ball mobile={mobile} />
     </group>
   </>
 }
@@ -77,7 +80,7 @@ function Scene({ stop }: {stop: () => void}) {
 export default function Field({active, stop}: {active: boolean, stop: () => void}) {
   return <Canvas orthographic camera={{position: [0,0,1000], far: 10000}}
     gl={{alpha:true, antialias:true, powerPreference:'low-power'}}
-    dpr={[1,1.5]} frameloop={active?'always':'never'}>
+    dpr={[1,1.25]} frameloop={active?'always':'never'}>
     <Scene stop={stop} />
   </Canvas>
 }

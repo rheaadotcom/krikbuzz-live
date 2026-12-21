@@ -7,15 +7,15 @@
 .stadium-view {
   position: absolute;
   inset: 0;
-  background: url('/scene/ground.jpg') center / 100% 100%;
+  background: url('/scene/ground.webp') center / 100% 100%;
   container-type: size;
 }
 .stadium-ball {
   position: absolute;
-  width: min(32cqw, 49cqh);
+  width: min(33cqw, 51cqh);
   aspect-ratio: 1;
-  left: 75%;
-  top: 44%;
+  left: 75.5%;
+  top: 43.5%;
   transform: translate(-50%, -50%);
   background: url('/scene/ball.webp') center / contain no-repeat;
 }
@@ -34,11 +34,11 @@
     background-position: 94% center;
   }
   .stadium-ball {
-    width: 218px;
-    left: 60%;
-    top: 195px;
+    width: 225px;
+    left: 55.5%;
+    top: 191px;
   }
   .stadium-view::after {
-    background: linear-gradient(#130c09f5, transparent 24%, transparent 55%, #130c09 97%);
+    background: linear-gradient(#100c0af5, transparent 24%, transparent 55%, #100c0ae6 74%, #100c0a 87%);
   }
 }
