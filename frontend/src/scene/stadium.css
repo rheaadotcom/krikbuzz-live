@@ -1,0 +1,44 @@
+.stadium {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.stadium-view {
+  position: absolute;
+  inset: 0;
+  background: url('/scene/ground.jpg') center / 100% 100%;
+  container-type: size;
+}
+.stadium-ball {
+  position: absolute;
+  width: min(32cqw, 49cqh);
+  aspect-ratio: 1;
+  left: 75%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  background: url('/scene/ball.webp') center / contain no-repeat;
+}
+.stadium-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, #0e0907eb, transparent 22%, transparent 64%, #100b09ef 100%),
+    linear-gradient(to right, #100b09dc, #100b09af 32%, #100b0966 48%, transparent 62%);
+}
+@media (max-width: 759px) {
+  .stadium-view {
+    height: 445px;
+    background-size: 180% 100%;
+    background-position: 94% center;
+  }
+  .stadium-ball {
+    width: 218px;
+    left: 60%;
+    top: 195px;
+  }
+  .stadium-view::after {
+    background: linear-gradient(#130c09f5, transparent 24%, transparent 55%, #130c09 97%);
+  }
+}
