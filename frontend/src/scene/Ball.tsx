@@ -83,7 +83,7 @@ export default function Ball({mobile}: {mobile: boolean}) {
     <mesh>
       <sphereGeometry args={[1, mobile ? 56 : 80, mobile ? 36 : 52]} />
       <meshStandardMaterial color={pigment('ball-leather')} map={map} bumpMap={map} bumpScale={mobile ? .43 : .84}
-        roughness={.35} metalness={.045} />
+        roughness={.42} metalness={.018} />
     </mesh>
     <primitive object={stitches} />
     {[-.008,.008].map(y => <mesh key={y} rotation-x={Math.PI/2} position-y={y}>

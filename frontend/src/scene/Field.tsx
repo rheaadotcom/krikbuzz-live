@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
-import { Color, Group, MathUtils, PlaneGeometry, Vector2 } from 'three'
+import { Group, MathUtils, PlaneGeometry, SRGBColorSpace, Vector2 } from 'three'
 import { pigment } from './palette'
 import Ball from './Ball'
 
@@ -19,32 +19,12 @@ function Ground({mobile}: {mobile: boolean}) {
       position.setZ(i, -1.1 + x*x*1.2 + grass*4)
     }
     for (let i = 0; i < uv.count; ++i) {
-      if (mobile) uv.setX(i, (uv.getX(i)+.8*.94)/1.8)
+      if (mobile) uv.setX(i, (uv.getX(i)+.8*.99)/1.8)
     }
     return geometry
   }, [mobile])
-  // Work in display space to mirror CSS luminosity and multiply in the static view.
-  const uniforms = useMemo(() => ({
-    plate: { value: map },
-    lights: { value: new Color(pigment('stadium-light')).convertLinearToSRGB() },
-    turf: { value: new Color(pigment('stadium-pitch')).convertLinearToSRGB() },
-  }), [map])
   return <mesh geometry={surface}>
-    <shaderMaterial uniforms={uniforms} toneMapped={false} vertexShader={`
-      varying vec2 coord;
-      void main() {
-        coord = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `} fragmentShader={`
-      varying vec2 coord;
-      uniform sampler2D plate;
-      uniform vec3 lights, turf;
-      void main() {
-        float value = dot(texture2D(plate, coord).rgb, vec3(.3, .59, .11));
-        gl_FragColor = vec4(value * mix(turf, lights, smoothstep(.20, .23, coord.y)), 1.0);
-      }
-    `} />
+    <meshBasicMaterial map={map} map-colorSpace={SRGBColorSpace} toneMapped={false} />
   </mesh>
 }
 
@@ -52,7 +32,7 @@ function Scene({ stop }: {stop: () => void}) {
   const {width, height} = useThree(s => s.size)
   const gl = useThree(s => s.gl)
   const mobile = width < 760
-  const radius = mobile ? 99 : Math.min(width*.33, height*.51)*.44
+  const radius = mobile ? 91 : Math.min(width*.33, height*.51)*.44
   const ball = useRef<Group>(null)
   const cursor = useMemo(() => new Vector2(), [])
   const time = useRef(0)
@@ -88,10 +68,10 @@ function Scene({ stop }: {stop: () => void}) {
     <group scale={[width*1.035, height*1.035, height]}>
       <Ground mobile={mobile} />
     </group>
-    <hemisphereLight args={[pigment('paper'), pigment('stadium-fill'), .4]} />
-    <directionalLight position={[-5,6,3]} intensity={4} color={pigment('paper')} />
-    <directionalLight position={[4,3,-4]} intensity={10} color={pigment('stadium-light')} />
-    <directionalLight position={[-4,-1,-6]} intensity={5} color={pigment('accent')} />
+    <hemisphereLight args={[pigment('paper'), pigment('stadium-fill'), .48]} />
+    <directionalLight position={[-5,6,3]} intensity={3.1} color={pigment('stadium-key')} />
+    <directionalLight position={[4,3,-5]} intensity={5.2} color={pigment('stadium-light')} />
+    <directionalLight position={[-1,-.25,-6]} intensity={.42} color={pigment('accent')} />
     <group ref={ball} position={[width*(mobile ? .055 : .255),0,radius*1.2]} scale={radius}>
       <Ball mobile={mobile} />
     </group>
