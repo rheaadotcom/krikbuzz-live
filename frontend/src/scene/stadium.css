@@ -25,7 +25,7 @@
   inset: 0;
   background:
     linear-gradient(to bottom, #0e0907eb, transparent 22%, transparent 64%, #100b09ef 100%),
-    linear-gradient(to right, #100b09dc, #100b09af 32%, #100b0966 48%, transparent 62%);
+    linear-gradient(to right, #100b09dc, #100b09af 32%, #100b09bd 51%, transparent 60%);
 }
 @media (max-width: 759px) {
   .stadium-view {
