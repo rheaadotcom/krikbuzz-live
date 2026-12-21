@@ -1,12 +1,8 @@
-﻿import { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Box, Headphones, MessagesSquare, Radio, RefreshCw, Sparkles, Target, Trophy } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import gsap from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
-import { demo, questions } from './demo'
 
-gsap.registerPlugin(ScrollTrigger)
+const Samples = lazy(() => import('./Previews'))
 
 const features = [
   [Radio, 'Sub-second live scores'],
@@ -19,70 +15,75 @@ const features = [
   [RefreshCw, 'Auto-reconnect and missed-ball recovery'],
 ] as const
 
-export function Prediction() {
-  const [choice, setChoice] = useState('')
-  return <article>
-    <p className="label">Prediction · Simulated demo</p>
-    <h3>How many runs in over 18?</h3>
-    <p>IND {demo.india.score} ({demo.india.overs} ov) · {demo.summary}</p>
-    <div className="options">{['0–5', '6–9', '10–14', '15+'].map(range =>
-      <motion.button key={range} aria-pressed={choice === range} whileTap={{ scale: .96 }}
-        onClick={() => setChoice(range)}>{range}</motion.button>)}</div>
-    <p role="status">{choice ? 'Your pick for India is ' + choice + ' runs. Change it anytime.' : 'Choose a range to preview your pick.'}</p>
-    <small>Demo picks stay on this screen. Scoring is planned.</small>
-  </article>
-}
 
-export function Assistant() {
-  const [current, setCurrent] = useState(0)
-  return <article>
-    <p className="label">Match AI · Simulated demo</p>
-    <h3>Ask about the chase</h3>
-    <p>Explore sample answers written for this demo. Live AI is planned.</p>
-    <div className="options">{questions.map(([question], index) =>
-      <motion.button key={question} aria-pressed={current === index} whileTap={{ scale: .98 }}
-        onClick={() => setCurrent(index)}>{question}</motion.button>)}</div>
-    <p className="flex gap-3" role="status"><Sparkles className="shrink-0" size={19}/>{questions[current][1]}</p>
-  </article>
-}
-
-export function Community() {
-  return <article className="community">
-    <div>
-      <p className="label">Community · Simulated demo</p>
-      <h3>From the stands</h3>
-      <p>Fan chat and prediction rankings are coming in a later phase.</p>
-    </div>
-    <ol aria-label="Sample leaderboard and fan comments">
-      {[
-        ['Asha', 'One big over could settle this.', 320],
-        ['Ravi', 'I’m backing the bowlers here.', 290],
-        ['Zoe', 'Who’s bowling the last over?', 260],
-      ].map(([name, text, points], index) =>
-        <li key={name}><b>0{index+1}</b><div><strong>{name}</strong><p>{text}</p></div><span>{points} pts</span></li>)}
-    </ol>
-  </article>
+function WagonWheel() {
+  return <figure className="wheel">
+    <svg viewBox="-228 -228 456 456" aria-label="Illustrative wagon wheel for a right-handed batter" role="img">
+      <g stroke="currentColor" fill="none">
+        <circle r="202" strokeWidth="5" strokeDasharray="1 5.41"/>
+        <circle r="190" fill="#241b15"/>
+        <circle r="147" opacity=".4" strokeDasharray="3 5"/>
+        <rect x="-82" y="-112" width="164" height="224" rx="82" strokeDasharray="5 4"/>
+        <path d="M0-190V190M-190 0H190M-134-134 134 134M-134 134 134-134" opacity=".38"/>
+        <path fill="#543826" d="M-10-30H10V30H-10z"/>
+        <path d="M-13-24H13M-13 24H13M-7-30V30M7-30V30"/>
+      </g>
+      <g className="rays">
+        {[
+          [-137,-131],[-151,-115],[-90,-142],[-78,-173],[-52,-183],[-116,-52],[-186,-39],
+          [-175,74],[-131,62],[-143,125],[65,179],[154,111],[136,83],[178,66],[72,26],
+          [189,-18],[147,-43],[159,-104],[142,-126],[96,-164],[29,-188],[14,-133],
+        ].map(([x,y]) => <g key={x} stroke={Math.hypot(x,y)>185?'var(--orange)':'#eed8b9'} strokeWidth="2">
+          <path d={`M0 24L${x} ${y}`}/><circle cx={x} cy={y} r="3" fill="currentColor"/>
+        </g>)}
+        <circle cy="24" r="5" fill="white"/>
+      </g>
+      <g fill="currentColor" fontSize="11" letterSpacing="2" textAnchor="middle">
+        <text y="-216">STRAIGHT</text><text y="222">BEHIND</text>
+        <text transform="rotate(-90)" y="-216">OFF SIDE</text>
+        <text transform="rotate(90)" y="-216">LEG SIDE</text>
+      </g>
+    </svg>
+    <figcaption>Shot map · Simulated demo</figcaption>
+  </figure>
 }
 
 export function Experience() {
   const area = useRef<HTMLDivElement>(null)
+  const [nearby, setNearby] = useState(false)
   useEffect(() => {
-    const media = gsap.matchMedia()
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      area.current?.querySelectorAll('h2').forEach(heading => {
-        gsap.from(heading, { y: 30, opacity: .3, duration: .7, ease: 'power2.out',
-          scrollTrigger: { trigger: heading, start: 'top 95%', once: true } })
-      })
+    const section = area.current!
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        observer.unobserve(entry.target)
+        if (entry.target === section) setNearby(true)
+        if (motion.matches || entry.target === section) continue
+        void import('gsap').then(({ gsap }) => {
+          if (entry.target.isConnected && !motion.matches) {
+            gsap.from(entry.target, { y: 24, opacity: .55, duration: .55, clearProps: 'transform,opacity' })
+          }
+        })
+      }
     })
-    return () => media.revert()
+    // Load previews after the critical hero render even when the user jumps to the footer.
+    const timer = window.setTimeout(() => setNearby(true), 1100)
+    observer.observe(section)
+    section.querySelectorAll('h2,.rays').forEach(node => observer.observe(node))
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+    }
   }, [])
   return <div className="frame" id="experience" ref={area}>
     <section className="features">
       <div>
         <p className="label">Planned features</p>
         <h2>Inside the<br/><em>match centre.</em></h2>
+        <ul>{features.map(([Icon, text]) => <li key={text}><Icon size={21}/>{text}</li>)}</ul>
       </div>
-      <ul>{features.map(([Icon, text]) => <li key={text}><Icon size={21}/>{text}</li>)}</ul>
+      <WagonWheel/>
     </section>
     <section className="how">
       <p className="label">How it works</p>
@@ -94,8 +95,7 @@ export function Experience() {
       ].map(([path, title, body], index) => <li key={path}>
         <Link to={path}><b>0{index+1}</b>{title}<ArrowUpRight size={20}/></Link><p>{body}</p>
       </li>)}</ol>
-      <div className="samples"><Prediction/><Assistant/></div>
-      <Community/>
+      {nearby && <Suspense fallback={<p role="status">Loading previews…</p>}><Samples/></Suspense>}
     </section>
   </div>
 }

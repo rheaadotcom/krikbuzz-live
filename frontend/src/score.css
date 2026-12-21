@@ -1,0 +1,83 @@
+﻿.score {
+  display:grid;
+  grid-template-areas:"status teams rate recent action" "chase teams rate recent action";
+  grid-template-columns:auto auto auto auto auto;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px 12px;
+  background:var(--surface);
+  border:1px solid #ffffff2c;
+  border-radius:calc(var(--radius) * 2);
+  box-shadow:var(--shadow);
+  padding:clamp(20px,3.2vh,42px) var(--gutter);
+  font-family:var(--stat);
+}
+.score:has(.equation:last-child) {
+  grid-template-areas:"status teams rate recent" "chase teams rate recent";
+  grid-template-columns:repeat(4,auto);
+}
+.score small,.equation {font-size:clamp(12px,1vw,16px);color:var(--muted);white-space:nowrap}
+.status,.status strong,.team,.teams {display:flex;align-items:center;gap:9px}
+.status {grid-area:status;align-self:end}
+.status:before,.steps b:before {content:'';width:5px;height:17px;background:var(--orange);transform:skew(-20deg);box-shadow:8px 0 var(--orange);margin:0 11px 0 3px}
+.status strong {color:var(--live);letter-spacing:.08em;gap:6px}
+.equation {grid-area:chase;align-self:start;color:var(--paper);font-weight:600}
+.teams {grid-area:teams;gap:clamp(15px,1.7vw,32px)}
+.team {font-weight:700;font-size:17px;line-height:1;margin-bottom:8px}
+.team svg {width:32px;border-radius:2px}
+.team abbr {text-decoration:none}
+.teams strong,.metric+strong {font:700 clamp(29px,2.65vw,47px)/1 var(--stat);letter-spacing:-.055em}
+.teams small {display:inline-block;margin-left:2px}
+.versus,.metric {color:var(--muted);font-size:11px;text-transform:uppercase}
+.metric {display:block;margin-bottom:11px;letter-spacing:.12em}
+.score>div+div {border-left:var(--line);padding-left:clamp(12px,2vw,38px)}
+.score>div:nth-child(3) {grid-area:rate}
+.score>div:nth-child(4) {grid-area:recent}
+.balls {gap:6px}
+.balls li {background:#ffffff18;width:clamp(26px,2.3vw,40px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font:700 15px var(--stat)}
+.balls [data-ball="4"] {background:#7ab5ff;color:var(--ink)}
+.balls [data-ball="6"] {background:var(--orange);color:var(--ink)}
+.score .button {grid-area:action;font-family:'Inter Variable',sans-serif}
+@media(max-width:1230px) {
+  .score>div+div {padding-left:14px}
+  .teams small {display:block;margin:4px 0 0}
+  .score .button {padding:0 12px}
+  .balls {gap:4px}
+}
+@media(max-width:1020px) {
+  .score,.score:has(.equation:last-child) {
+    grid-template-areas:"status status chase chase" "teams rate recent action";
+    grid-template-columns:auto auto auto auto;
+    gap:16px 12px;
+  }
+  .score:has(.equation:last-child) {
+    grid-template-areas:"status chase chase" "teams rate recent";
+    grid-template-columns:auto auto auto;
+  }
+  .score .teams {padding:0;border:0}
+  .status,.equation {align-self:center}
+  .equation {justify-self:end;font-size:14px}
+}
+@media(max-width:759px) {
+  .score,.score:has(.equation:last-child) {
+    grid-template-areas:"status status" "teams teams" "rate recent" "chase chase" "action action";
+    grid-template-columns:auto 1fr;
+    gap:14px;
+    padding:18px;
+  }
+  .score:has(.equation:last-child) {grid-template-areas:"status status" "teams teams" "rate recent" "chase chase"}
+  .status small {margin-left:auto}
+  .score .teams {justify-content:space-between;padding-block:14px;border-block:var(--line)}
+  .teams small {display:inline;font-size:11px}
+  .teams {gap:6px}
+  .score>div:nth-child(3) {padding:0;border:0}
+  .score>div:nth-child(4) {justify-self:end}
+  .balls {gap:6px}
+  .score .metric {margin-bottom:5px}
+  .equation {justify-self:start}
+}
+@media(max-width:389px) {
+  .teams small {display:block}
+  .balls {gap:3px}
+  .balls li {width:22px}
+}

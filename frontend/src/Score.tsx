@@ -28,15 +28,15 @@ function AustraliaFlag() {
 export default function Score({ detail = false }: { detail?: boolean }) {
   return <section className="score" aria-label="India vs Australia simulated demo score">
     <div className="status">
-      <strong className="flex items-center gap-2"><span/>Live <b>·</b> T20</strong>
+      <strong className="flex items-center gap-2"><span className="live-dot"/>Live <b>·</b> T20</strong>
       <small>Simulated demo</small>
     </div>
     <div className="teams">
-      <div><span className="team"><IndiaFlag/> IND</span>
+      <div><span className="team"><IndiaFlag/> <abbr title="India">IND</abbr></span>
         <strong>{demo.india.score}</strong> <small>({demo.india.overs} ov)</small>
       </div>
       <span className="versus">vs</span>
-      <div><span className="team"><AustraliaFlag/> AUS</span>
+      <div><span className="team"><AustraliaFlag/> <abbr title="Australia">AUS</abbr></span>
         <strong>{demo.australia.score}</strong> <small>({demo.australia.overs} ov)</small>
       </div>
     </div>
@@ -44,6 +44,7 @@ export default function Score({ detail = false }: { detail?: boolean }) {
     <div><span className="metric">Last 6 balls</span>
       <ol className="balls flex">{demo.deliveries.map((ball, i) => <li key={i} data-ball={ball}>{ball}</li>)}</ol>
     </div>
-    {detail ? <p>{demo.summary}</p> : <Link className="button outline-action" to="/match/demo">View Match <ArrowRight size={17}/></Link>}
+    <p className="equation">{demo.summary}</p>
+    {!detail && <Link className="button outline-action" to="/match/demo">View Match <ArrowRight size={17}/></Link>}
   </section>
 }
