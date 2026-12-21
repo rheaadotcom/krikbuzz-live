@@ -1,6 +1,7 @@
 ﻿import { useState } from 'react'
 import { ArrowUpRight, Check, Sparkles } from 'lucide-react'
-import { demo, questions } from './demo'
+import { questions } from './demo'
+import { useLiveMatch } from './live/useLiveMatch'
 
 async function press(button: HTMLButtonElement) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -10,10 +11,14 @@ async function press(button: HTMLButtonElement) {
 
 export function Prediction() {
   const [choice, setChoice] = useState('')
+  const { match } = useLiveMatch()
+  const india = match.innings.find(innings => innings.battingTeam === 'IND')
   return <article className="prediction">
     <p className="label">Prediction · Simulated demo</p>
     <h3>How many runs<br/>in over 18?</h3>
-    <p>IND {demo.india.score} ({demo.india.overs} ov) · {demo.summary}</p>
+    <p>{india
+      ? `IND ${india.runs}/${india.wickets} (${Math.floor(india.legalBalls / 6)}.${india.legalBalls % 6} ov)`
+      : 'IND yet to bat'} · {match.summary}</p>
     <div className="options">{['0–5', '6–9', '10–14', '15+'].map(range =>
       <button key={range} aria-pressed={choice === range}
         onClick={event => {

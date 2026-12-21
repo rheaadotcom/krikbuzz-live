@@ -2,11 +2,11 @@
 
 Every Ball. Every Moment. Live.
 
-Krikbuzz Live is a browser-only cricket match centre. The India vs Australia T20 chase, recent balls, fan comments and rankings are fictional examples. Nothing here connects to a live match feed.
+Krikbuzz Live is a responsive cricket match centre with a React + TypeScript frontend and a Node.js + TypeScript API. The `demo` India vs Australia T20 fixture is generated locally by the backend simulator; it is not connected to a real match feed.
 
 ## Matte Black and Electric Lime
 
-The eight routes share the palette in `src/index.css`. Team flag colors are scoped to `.team` in `src/score.css`. The stadium lights and red leather use material tokens in `src/scene/stadium.css`, shared with Three.js through `src/scene/palette.ts`. Electric lime marks primary actions, selected controls and key match figures. Green indicates live status and red identifies wickets or errors. The flags, leather and grass retain their own colors. The score and fan data remain simulated.
+The eight routes share the palette in `src/index.css`. Team flag colors are scoped to `.team` in `src/score.css`. The stadium lights and red leather use material tokens in `src/scene/stadium.css`, shared with Three.js through `src/scene/palette.ts`. Electric lime marks primary actions, selected controls and key match figures. Green indicates live status and red identifies wickets or errors. The flags, leather and grass retain their own colors. The match score is simulated in the backend; community content remains sample data.
 
 | Role | Color |
 | --- | --- |
@@ -23,35 +23,92 @@ View the full page in Chrome at [1440px](../previews/lime/1440.jpg), [768px](../
 
 ## Run locally
 
-Use Node.js 22.23.2 (the tested version) and npm. From the repository root run
+Use Node.js 22.23.2 (the tested version) and npm. The API and frontend run in separate terminals; Vite proxies `/api` and `/socket.io` to `http://127.0.0.1:4000`.
 
-```sh
+Terminal 1, start the backend:
+
+```powershell
+cd backend
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
+
+Terminal 2, start the frontend:
+
+```powershell
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. No API keys, environment variables or backend services are required. Fonts and artwork are served locally.
+Open the local Vite URL (normally `http://localhost:5173`). With no Supabase values set, the backend uses in-memory persistence. If the API is unavailable, the frontend keeps the existing demo presentation and shows an offline/reconnecting state.
 
-## Build and check
+## Architecture
 
-Run these commands in the frontend directory.
+- `backend/src/` separates environment configuration, Express routes/controllers, services, middleware, Socket.IO, domain types and utilities.
+- `backend/src/services/matchEngine.ts` applies validated deliveries, strike rotation, extras, wickets, scorecards, run rates, innings transitions, chase results and run IDs. The `demo` simulation generates a delivery every three seconds and restarts 15 seconds after a result.
+- `backend/src/services/matchService.ts` owns the current match, serializes persistence writes, and publishes typed match updates. `MemoryEventStore` is the default; `SupabaseEventStore` persists balls, innings and match state when both server credentials are present.
+- `frontend/src/live/` owns one shared REST + Socket.IO connection for the app. It joins the `demo` room on connect/reconnect, ignores stale snapshots, and falls back to the local sample when the backend is offline.
+- The home and match scoreboards consume the live match snapshot. The match detail shows recent ball commentary, batter strike rates and bowler economy. Ask AI answers and community/prediction samples are still scripted; no paid AI or user services are called.
+
+## REST API
+
+Every successful endpoint responds as `{ "data": ... }`; failures use `{ "error": { "code": "...", "message": "..." } }`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Backend, simulator and persistence status |
+| GET | `/api/matches` | Available match summaries |
+| GET | `/api/matches/:id` | Match snapshot |
+| GET | `/api/matches/:id/scorecard` | Innings batting and bowling figures |
+| GET | `/api/matches/:id/balls` | Ball-by-ball delivery history |
+| GET | `/api/matches/:id/commentary` | Commentary history |
+
+The current supported match ID is `demo`.
+
+## Real-time events
+
+Connect to Socket.IO at the backend origin and emit `match:join` with `{ "matchId": "demo" }`. The server responds with `match:snapshot`, then publishes `ball:update`, `score:update` and `commentary:update`. Innings and results publish `innings:complete` and `match:complete`. Emit `match:leave` to leave the room. Clients rejoin after reconnect and receive a fresh snapshot.
+
+## Environment variables
+
+| Variable | Location | Purpose |
+| --- | --- | --- |
+| `PORT` | Backend | API port; defaults to `4000` |
+| `CLIENT_ORIGIN` | Backend | Allowed frontend origin; defaults to `http://localhost:5173` |
+| `LOG_LEVEL` | Backend | Pino log level; defaults to `info` |
+| `SUPABASE_URL` | Backend | Optional Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend only | Optional private server key; keep out of frontend variables and source control |
+| `VITE_API_BASE_URL` | Frontend | Optional public API origin; empty uses the Vite proxy |
+| `VITE_SOCKET_URL` | Frontend | Optional public Socket.IO origin; empty uses the API origin/current origin |
+
+Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env` when configuring values. Never put the Supabase service-role key in a `VITE_*` variable. To enable PostgreSQL persistence, apply [`20261222000000_phase2_match_foundation.sql`](../backend/supabase/migrations/20261222000000_phase2_match_foundation.sql) to the Supabase project, then set both Supabase variables in the backend environment. Credentials and migrations are not included.
+
+## Build, lint and tests
+
+Run these commands from their respective directories:
 
 ```sh
+# backend
+npm run lint
+npm test
+npm run build
+
+# frontend
 npm run lint
 npm run build
-npm run preview
 ```
 
-The build checks strict TypeScript and writes a static site to `dist/`. When deploying at the domain root, serve existing assets normally and rewrite remaining page requests to `index.html` so React Router handles direct visits.
+Backend tests cover cricket scoring, strike rotation, extras, wickets, innings/target transitions, automatic restart, REST responses and Socket.IO reconnects. Frontend build checks strict TypeScript and writes the static app to `dist/`.
 
 ## Explore the demo
 
 | Route | What to try |
 | --- | --- |
 | / | Explore the stadium, match preview, planned features and walkthrough. |
-| /matches | Open the simulated fixture. |
-| /match/demo | Review the chase, make a prediction and ask a sample question. |
+| /matches | Open the live simulated fixture. |
+| /match/demo | Review the live chase and commentary, make a sample prediction and ask a scripted question. |
 | /predictions | Select or change a run range. The pick resets when leaving the page. |
 | /leaderboard | Inspect the sample rankings and fan comments. |
 | /ask | Choose a question to reveal a prewritten answer. |
@@ -60,14 +117,14 @@ The build checks strict TypeScript and writes a static site to `dist/`. When dep
 ## Implementation
 
 - `src/App.tsx` contains the responsive navigation, page shell and lazy route boundary. `src/SecondaryPage.tsx` maps the secondary routes. The interface uses Tailwind CSS and custom CSS, Lucide icons, Framer Motion interactions and GSAP scroll reveals.
-- `src/demo.ts` holds the simulated score and scripted answers. `src/Score.tsx`, `src/Experience.tsx` and `src/Previews.tsx` render the score, predictions, assistant and community examples.
+- `src/live/` contains the shared live match provider, Socket.IO connection and offline fallback. `src/demo.ts` retains scripted Ask AI answers and fallback values. `src/Score.tsx`, `src/Experience.tsx` and `src/Previews.tsx` render the score, predictions, assistant and community examples.
 - `src/scene/` contains the lazy-loaded Three.js scene using React Three Fiber and Drei. The stadium art lives in `public/scene/`. The scene pauses offscreen and in hidden tabs. Reduced motion, data saving, limited device resources and missing WebGL 2 select a static composition.
 
 To check the fallback, enable reduced motion in browser emulation and reload the home page. Confirm that the ball and stadium remain visible with no WebGL canvas. Also try keyboard navigation, the mobile menu, direct visits to each route and resizing from 320px to desktop.
 
 ## Later phases
 
-Live scoring, match-event visualization, AI inference and commentary, scoring picks, chat, rankings, authentication, reconnection and missed-ball recovery require future integrations. There is no server, database, WebSocket or authentication flow in this project. The starter supplied no API schema. The local example data describes the UI only and defines no network contract.
+Paid Gemini commentary/Ask Match, moderation, authentication, user predictions, chat and leaderboard APIs remain future work. Their service interfaces and PostgreSQL tables are prepared, but those features are not enabled. The demo match is simulated data, not a real scoring feed.
 
 ## Phase 1.5 visual audit
 

@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUpRight, CirclePlay, Menu, Sparkles, X } from 'lucide-
 import Stadium from './scene/Stadium'
 import Score from './Score'
 import { Experience } from './Experience'
+import { LiveMatchProvider } from './live/LiveMatchProvider'
 
 const SecondaryPage = lazy(() => import('./SecondaryPage'))
 
@@ -117,5 +118,5 @@ function Site() {
 }
 
 export default function App() {
-  return <BrowserRouter><Site/></BrowserRouter>
+  return <BrowserRouter><LiveMatchProvider><Site/></LiveMatchProvider></BrowserRouter>
 }
