@@ -1,3 +1,4 @@
+import { pigment } from './palette'
 import { useEffect, useMemo } from 'react'
 import { CanvasTexture, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, RepeatWrapping, SphereGeometry, SRGBColorSpace } from 'three'
 
@@ -19,25 +20,27 @@ function leather() {
   ctx.putImageData(image, 0, 0)
   ctx.scale(.5,.5)
   const shadow = ctx.createLinearGradient(0, 462, 0, 562)
-  shadow.addColorStop(0, '#1a060300')
-  shadow.addColorStop(.5, '#1a06037d')
-  shadow.addColorStop(1, '#1a060300')
+  const crease = pigment('ball-crease')
+  const stitch = pigment('ball-stitch')
+  shadow.addColorStop(0, crease+'00')
+  shadow.addColorStop(.5, crease+'7d')
+  shadow.addColorStop(1, crease+'00')
   ctx.fillStyle = shadow
   ctx.fillRect(0,462,2048,100)
   for (const row of [-3,-2,-1,1,2,3]) {
     const y = 512 + row * 12
-    ctx.fillStyle = '#14060190'
+    ctx.fillStyle = crease+'90'
     ctx.fillRect(0, y-4, 2048, 8)
     for (let i=0; i<80; i++) {
       ctx.beginPath()
       ctx.arc(i*25.6, y, 5, 0, Math.PI*2)
-      ctx.fillStyle = '#280b09'
+      ctx.fillStyle = stitch
       ctx.fill()
     }
   }
-  ctx.fillStyle = '#380903'
+  ctx.fillStyle = stitch
   ctx.fillRect(0, 509, 2048, 6)
-  ctx.fillStyle = '#16030169'
+  ctx.fillStyle = crease+'69'
   for (const x of [512,1536]) ctx.fillRect(x, 0, 3, 1024)
   const map = new CanvasTexture(canvas)
   map.wrapS = RepeatWrapping
@@ -47,7 +50,7 @@ function leather() {
 
 function seam(mobile: boolean) {
   const thread = new SphereGeometry(1, mobile ? 5 : 7, 4)
-  const cotton = new MeshStandardMaterial({color: '#ffedcd', roughness: .83})
+  const cotton = new MeshStandardMaterial({color: pigment('ball-thread'), roughness: .83})
   const mesh = new InstancedMesh(thread, cotton, 480)
   const stitch = new Object3D()
   const tilt = new Matrix4()
@@ -79,14 +82,13 @@ export default function Ball({mobile}: {mobile: boolean}) {
   return <>
     <mesh>
       <sphereGeometry args={[1, mobile ? 56 : 80, mobile ? 36 : 52]} />
-      <meshStandardMaterial color="#ca150e" map={map} bumpMap={map} bumpScale={mobile ? .43 : .84}
+      <meshStandardMaterial color={pigment('ball-leather')} map={map} bumpMap={map} bumpScale={mobile ? .43 : .84}
         roughness={.35} metalness={.045} />
     </mesh>
     <primitive object={stitches} />
     {[-.008,.008].map(y => <mesh key={y} rotation-x={Math.PI/2} position-y={y}>
       <torusGeometry args={[1, .01, 5, mobile ? 64 : 96]} />
-      <meshStandardMaterial color="#9a1005" roughness={.35} />
+      <meshStandardMaterial color={pigment('ball-seam')} roughness={.35} />
     </mesh>)}
   </>
 }
-

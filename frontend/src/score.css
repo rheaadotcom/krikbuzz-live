@@ -1,4 +1,13 @@
-﻿.score {
+﻿.team {
+  /* Preserve national colours independently of the product palette. */
+  --flag-saffron: #ff9933;
+  --flag-green: #138808;
+  --flag-navy: navy;
+  --flag-blue: #012169;
+  --flag-red: #e4002b;
+  --flag-white: white;
+}
+.score {
   display:grid;
   grid-template-areas:"status teams rate recent action" "chase teams rate recent action";
   grid-template-columns:auto auto auto auto auto;
@@ -6,7 +15,7 @@
   align-items:center;
   gap:8px 12px;
   background:var(--surface);
-  border:1px solid #ffffff2c;
+  border:var(--line);
   border-radius:calc(var(--radius) * 2);
   box-shadow:var(--shadow);
   padding:clamp(20px,3.2vh,42px) var(--gutter);
@@ -19,7 +28,7 @@
 .score small,.equation {font-size:clamp(12px,1vw,16px);color:var(--muted);white-space:nowrap}
 .status,.status strong,.team,.teams {display:flex;align-items:center;gap:9px}
 .status {grid-area:status;align-self:end}
-.status:before,.steps b:before {content:'';width:5px;height:17px;background:var(--orange);transform:skew(-20deg);box-shadow:8px 0 var(--orange);margin:0 11px 0 3px}
+.status:before,.steps b:before {content:'';width:5px;height:17px;background:var(--accent);transform:skew(-20deg);box-shadow:8px 0 var(--accent);margin:0 11px 0 3px}
 .status strong {color:var(--live);letter-spacing:.08em;gap:6px}
 .equation {grid-area:chase;align-self:start;color:var(--paper);font-weight:600}
 .teams {grid-area:teams;gap:clamp(15px,1.7vw,32px)}
@@ -27,6 +36,7 @@
 .team svg {width:32px;border-radius:2px}
 .team abbr {text-decoration:none}
 .teams strong,.metric+strong {font:700 clamp(29px,2.65vw,47px)/1 var(--stat);letter-spacing:-.055em}
+.teams>div:first-child strong,.metric+strong {color:var(--accent)}
 .teams small {display:inline-block;margin-left:2px}
 .versus,.metric {color:var(--muted);font-size:11px;text-transform:uppercase}
 .metric {display:block;margin-bottom:11px;letter-spacing:.12em}
@@ -34,9 +44,10 @@
 .score>div:nth-child(3) {grid-area:rate}
 .score>div:nth-child(4) {grid-area:recent}
 .balls {gap:6px}
-.balls li {background:#ffffff18;width:clamp(26px,2.3vw,40px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font:700 15px var(--stat)}
-.balls [data-ball="4"] {background:#7ab5ff;color:var(--ink)}
-.balls [data-ball="6"] {background:var(--orange);color:var(--ink)}
+.balls li {background:var(--raised);width:clamp(26px,2.3vw,40px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font:700 15px var(--stat)}
+.balls [data-ball="4"] {background:var(--paper);color:var(--ink)}
+.balls [data-ball="6"] {background:var(--accent);color:var(--ink)}
+.balls [data-ball="W"] {background:var(--error);color:var(--ink)}
 .score .button {grid-area:action;font-family:'Inter Variable',sans-serif}
 @media(max-width:1230px) {
   .score>div+div {padding-left:14px}

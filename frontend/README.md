@@ -2,7 +2,22 @@
 
 Every Ball. Every Moment. Live.
 
-Phase 1.5 is a browser-only cricket match centre. The India vs Australia T20 chase, recent balls, fan comments and rankings are fictional examples. Nothing here connects to a live match feed.
+Krikbuzz Live is a browser-only cricket match centre. The India vs Australia T20 chase, recent balls, fan comments and rankings are fictional examples. Nothing here connects to a live match feed.
+
+## Matte Black and Electric Lime
+
+The eight routes share the palette in `src/index.css`. Team flag colors are scoped to `.team` in `src/score.css`. The stadium and red leather use material tokens in `src/scene/stadium.css`, shared with Three.js through `src/scene/palette.ts`. Electric lime marks primary actions, selected controls and key match figures. Green indicates live status and red identifies wickets or errors. The flags, leather and grass retain their own colors. The score and fan data remain simulated.
+
+| Role | Color |
+| --- | --- |
+| Page, card, raised surface | `#080A09`, `#151917`, `#1D2420` |
+| Primary text, secondary text | `#F5F5F5`, `#929A94` |
+| Dividers | `#2B332D` |
+| Accent, wicket or error, live | `#C5F82A`, `#FF4545`, `#22C55E` |
+
+Dark text on a lime button has a contrast ratio of 15.9 to 1. Secondary text on the raised surface has a ratio of 5.5 to 1.
+
+View the full page in Chrome at [1440px](../previews/lime/1440.jpg), [768px](../previews/lime/768.jpg) and [390px](../previews/lime/390.jpg). The [match preview](../previews/lime/demo.jpg) shows an active prediction and selected question. These captures use reduced motion to show the static stadium composition. The earlier Phase 1.5 screenshots below are historical comparisons.
 
 ## Run locally
 

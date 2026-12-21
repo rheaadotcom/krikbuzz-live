@@ -7,13 +7,23 @@
 
 :root {
   font-family: 'Inter Variable',sans-serif;
-  --ink: #100c0a;
-  --paper: #fff9ef;
-  --surface: #191613;
-  --orange: #ff6832;
-  --live: #47e68b;
+  color-scheme: dark;
+  --ink: #080A09;
+  --surface: #151917;
+  --raised: #1D2420;
+  --paper: #F5F5F5;
+  --muted: #929A94;
+  --border: #2B332D;
+  --accent: #C5F82A;
+  --live: #22C55E;
+  --error: #FF4545;
+
+  --accent-hover: color-mix(in srgb, var(--accent) 76%, var(--paper));
+  --control-border: color-mix(in srgb, var(--muted) 75%, var(--border));
+  --scrim: color-mix(in srgb, var(--ink) 78%, transparent);
+  --line: 1px solid var(--border);
   --radius: 6px;
-  --shadow: 0 16px 44px #0005;
+  --shadow: 0 16px 44px color-mix(in srgb, var(--ink) 40%, transparent);
   --speed: 180ms;
   --gutter: clamp(18px,2.3vw,40px);
   --section: clamp(66px,7.5vw,144px);
@@ -21,8 +31,6 @@
   --control: 44px;
   color: var(--paper);
   background: var(--ink);
-  --muted: #c4c6cb;
-  --line: 1px solid #fff2;
   --stat: 'Space Grotesk Variable',sans-serif;
   --sport: 'Barlow Condensed',sans-serif;
   --bar: clamp(76px, 10vh, 98px);
@@ -30,42 +38,44 @@
 html {scroll-behavior:smooth}
 button {cursor:pointer}
 a,button {transition:color var(--speed),background-color var(--speed),border-color var(--speed)}
-a:hover, nav a.active, nav svg {color:var(--orange)}
-:focus-visible {outline:3px solid white;outline-offset:4px}
+a:hover, nav a.active, nav svg {color:var(--accent)}
+:focus-visible {outline:3px solid var(--accent);outline-offset:4px}
 main:focus {outline:none}
-.skip {position:absolute;top:-100px;background:black;padding:12px;z-index:20}
+.skip {position:absolute;top:-100px;background:var(--ink);padding:12px;z-index:20}
 .skip:focus {top:8px;left:8px}
 .frame {width:min(88%,1580px);margin-inline:auto;position:relative}
-header {position:absolute;inset:0 0 auto;z-index:10;background:#100c0975;border-bottom:var(--line)}
+header {position:absolute;inset:0 0 auto;z-index:10;background:var(--scrim);border-bottom:var(--line)}
 .topbar,.wordmark,.topbar nav,.topbar nav a,.actions,.button,.label {display:flex;align-items:center}
 .topbar {height:var(--bar);justify-content:space-between;font-size:14px;font-weight:550}
-.wordmark {font:800 29px/1 var(--sport);letter-spacing:-.03em;text-transform:uppercase;gap:7px;color:white}
+.wordmark {font:800 29px/1 var(--sport);letter-spacing:-.03em;text-transform:uppercase;gap:7px;color:var(--paper)}
 .wordmark img {width:48px}
 .wordmark span {transform:skewX(-10deg)}
-.wordmark b,em {color:var(--orange);font-style:normal}
+.wordmark b,em {color:var(--accent);font-style:normal}
 .topbar nav {gap:clamp(20px,2.5vw,48px);height:100%}
 .topbar nav a {position:relative;gap:7px;height:100%}
 .topbar .active:after {content:'';position:absolute;bottom:21%;inset-inline:0;height:3px;background:currentColor;transform:skewX(-24deg)}
 .topbar nav .mobile-login,.toggle {display:none}
 .actions {gap:16px;flex-wrap:wrap}
 .button {border-radius:var(--radius);gap:12px;justify-content:center;font-weight:650;font-size:15px;padding:0 25px;min-height:56px}
-.primary,.options button[aria-pressed=true] {background:var(--orange);color:#170b05}
-.primary:hover {background:#ff8756;color:black}
-.outline-action {border:1px solid #ffffff61;background:#110d0b66}
-.outline-action:hover,.options button:not([aria-pressed=true]):hover {border-color:var(--orange);color:var(--orange)}
+.primary,.closing .button,.options button[aria-pressed=true] {background:var(--accent);color:var(--ink)}
+.primary:hover,.closing .button:hover {background:var(--accent-hover);color:var(--ink)}
+.toggle:hover,.toggle[aria-expanded=true] {color:var(--accent)}
+::selection {color:var(--ink);background:var(--accent)}
+.outline-action {border:1px solid var(--control-border);background:var(--scrim)}
+.outline-action:hover,.options button:not([aria-pressed=true]):hover {border-color:var(--accent);color:var(--accent)}
 .button.compact,.score .button {font-size:14px;min-height:var(--control);padding:0 18px;gap:9px}
 .hero {isolation:isolate;position:relative;overflow:hidden}
 .hero-content {display:flex;flex-direction:column;min-height:100svh;padding:var(--bar) 0 clamp(28px,5vh,65px);z-index:2;}
 
 .copy {margin-block:auto;padding:clamp(38px,6vh,90px) 0}
 .label,.metric,.status strong {font-size:12px;line-height:1.4;font-weight:700;text-transform:uppercase;letter-spacing:.16em}
-.label {gap:14px;color:var(--orange)}
-.label:before {content:'';width:40px;height:2px;background:var(--orange)}
+.label {gap:14px;color:var(--accent)}
+.label:before {content:'';width:40px;height:2px;background:var(--accent)}
 h1,h2,h3 {font:800 clamp(56px,6.9vw,124px)/.94 var(--sport);text-transform:uppercase;letter-spacing:-.025em;transform:skewX(-7deg);transform-origin:bottom left;width:fit-content}
 h1 {margin:clamp(17px,2.6vh,34px) 0 clamp(22px,3.3vh,42px) -.1em}
 .copy h1 {font-size:min(7.25vw,12.6vh,130px);line-height:.91}
 .copy h1 em {font-size:1.285em;letter-spacing:-.036em}
-.intro {font-size:clamp(16px,1.28vw,22px);line-height:1.6;color:#e2e1e1;margin-bottom:clamp(24px,4vh,50px)}
+.intro {font-size:clamp(16px,1.28vw,22px);line-height:1.6;color:var(--paper);margin-bottom:clamp(24px,4vh,50px)}
 
 .live-dot {display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live)}
 .button svg {transition:translate var(--speed);width:var(--icon)}

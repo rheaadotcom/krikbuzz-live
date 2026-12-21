@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
-import { Group, MathUtils, PlaneGeometry, SRGBColorSpace, Vector2 } from 'three'
+import { Color, Group, MathUtils, PlaneGeometry, Vector2 } from 'three'
+import { pigment } from './palette'
 import Ball from './Ball'
 
 // Project the stadium plate over a curved grandstand and a receding outfield.
@@ -22,8 +23,28 @@ function Ground({mobile}: {mobile: boolean}) {
     }
     return geometry
   }, [mobile])
+  // Work in display space to mirror CSS luminosity and multiply in the static view.
+  const uniforms = useMemo(() => ({
+    plate: { value: map },
+    lights: { value: new Color(pigment('stadium-light')).convertLinearToSRGB() },
+    turf: { value: new Color(pigment('stadium-pitch')).convertLinearToSRGB() },
+  }), [map])
   return <mesh geometry={surface}>
-    <meshBasicMaterial map={map} map-colorSpace={SRGBColorSpace} toneMapped={false} />
+    <shaderMaterial uniforms={uniforms} toneMapped={false} vertexShader={`
+      varying vec2 coord;
+      void main() {
+        coord = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `} fragmentShader={`
+      varying vec2 coord;
+      uniform sampler2D plate;
+      uniform vec3 lights, turf;
+      void main() {
+        float value = dot(texture2D(plate, coord).rgb, vec3(.3, .59, .11));
+        gl_FragColor = vec4(value * mix(turf, lights, smoothstep(.20, .23, coord.y)), 1.0);
+      }
+    `} />
   </mesh>
 }
 
@@ -67,10 +88,10 @@ function Scene({ stop }: {stop: () => void}) {
     <group scale={[width*1.035, height*1.035, height]}>
       <Ground mobile={mobile} />
     </group>
-    <hemisphereLight args={['#faebe0', '#9e7770', .4]} />
-    <directionalLight position={[-5,6,3]} intensity={3.7} color="#fff6f1" />
-    <directionalLight position={[4,3,-4]} intensity={13} color="#ffb671" />
-    <directionalLight position={[-4,-1,-5]} intensity={7} color="#ff792b" />
+    <hemisphereLight args={[pigment('paper'), pigment('stadium-fill'), .4]} />
+    <directionalLight position={[-5,6,3]} intensity={4} color={pigment('paper')} />
+    <directionalLight position={[4,3,-4]} intensity={10} color={pigment('stadium-light')} />
+    <directionalLight position={[-4,-1,-6]} intensity={5} color={pigment('accent')} />
     <group ref={ball} position={[width*(mobile ? .055 : .255),0,radius*1.2]} scale={radius}>
       <Ball mobile={mobile} />
     </group>
@@ -84,5 +105,3 @@ export default function Field({active, stop}: {active: boolean, stop: () => void
     <Scene stop={stop} />
   </Canvas>
 }
-
-

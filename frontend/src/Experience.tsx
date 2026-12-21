@@ -21,11 +21,11 @@ function WagonWheel() {
     <svg viewBox="-228 -228 456 456" aria-label="Illustrative wagon wheel for a right-handed batter" role="img">
       <g stroke="currentColor" fill="none">
         <circle r="202" strokeWidth="5" strokeDasharray="1 5.41"/>
-        <circle r="190" fill="#241b15"/>
+        <circle r="190" fill="var(--surface)"/>
         <circle r="147" opacity=".4" strokeDasharray="3 5"/>
         <rect x="-82" y="-112" width="164" height="224" rx="82" strokeDasharray="5 4"/>
         <path d="M0-190V190M-190 0H190M-134-134 134 134M-134 134 134-134" opacity=".38"/>
-        <path fill="#543826" d="M-10-30H10V30H-10z"/>
+        <path fill="var(--raised)" d="M-10-30H10V30H-10z"/>
         <path d="M-13-24H13M-13 24H13M-7-30V30M7-30V30"/>
       </g>
       <g className="rays">
@@ -33,10 +33,10 @@ function WagonWheel() {
           [-137,-131],[-151,-115],[-90,-142],[-78,-173],[-52,-183],[-116,-52],[-186,-39],
           [-175,74],[-131,62],[-143,125],[65,179],[154,111],[136,83],[178,66],[72,26],
           [189,-18],[147,-43],[159,-104],[142,-126],[96,-164],[29,-188],[14,-133],
-        ].map(([x,y]) => <g key={x} stroke={Math.hypot(x,y)>185?'var(--orange)':'#eed8b9'} strokeWidth="2">
+        ].map(([x,y]) => <g key={x} stroke={Math.hypot(x,y)>185?'var(--accent)':'var(--paper)'} strokeWidth="2">
           <path d={`M0 24L${x} ${y}`}/><circle cx={x} cy={y} r="3" fill="currentColor"/>
         </g>)}
-        <circle cy="24" r="5" fill="white"/>
+        <circle cy="24" r="5" fill="var(--paper)"/>
       </g>
       <g fill="currentColor" fontSize="11" letterSpacing="2" textAnchor="middle">
         <text y="-216">STRAIGHT</text><text y="222">BEHIND</text>

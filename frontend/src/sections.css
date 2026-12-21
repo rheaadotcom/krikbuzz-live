@@ -10,8 +10,8 @@ article h3 {text-wrap:balance;font-size:clamp(34px,3.8vw,70px);margin-bottom:20p
 .features ul {display:grid;grid-template-columns:1fr 1fr;column-gap:var(--gutter);margin-top:34px}
 .features li,.steps a {display:flex;gap:12px;align-items:center;font-weight:550}
 .features li {border-top:var(--line);padding:16px 0;font-size:clamp(14px,1.07vw,18px)}
-.features li svg,.assistant svg,.steps b,.community td:first-child {color:var(--orange);flex-shrink:0}
-.wheel {color:#c6b5a3;max-width:600px;justify-self:center;width:100%;font-family:var(--stat)}
+.features li svg,.assistant svg,.steps b,.community td:first-child {color:var(--accent);flex-shrink:0}
+.wheel {color:var(--muted);max-width:600px;justify-self:center;width:100%;font-family:var(--stat)}
 .wheel figcaption {text-align:center;margin-top:12px;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
 .steps,.samples {display:grid;gap:var(--gutter);margin:36px 0}
 .steps {grid-template-columns:repeat(3,1fr)}
@@ -23,14 +23,14 @@ article h3 {text-wrap:balance;font-size:clamp(34px,3.8vw,70px);margin-bottom:20p
 article {padding:clamp(22px,3vw,62px);border-radius:var(--radius)}
 .inner>article:not(.community) {max-width:740px;background:var(--surface)}
 article small {display:block;margin-top:10px}
-.prediction {background:var(--surface);box-shadow:var(--shadow);border-left:4px solid var(--orange)}
+.prediction {background:var(--surface);box-shadow:var(--shadow);border-left:4px solid var(--accent)}
 .options {display:grid;margin:24px 0}
 .options button {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 0;min-height:var(--control);font-size:15px;font-weight:600;text-align:left}
 .prediction .options {grid-template-columns:repeat(4,1fr);gap:8px}
-.prediction button {justify-content:center;border:1px solid #fff4;border-radius:var(--radius);font:700 clamp(18px,1.6vw,28px) var(--stat);min-height:68px}
-.prediction button:hover {border-color:var(--orange)}
+.prediction button {justify-content:center;background:var(--raised);border:1px solid var(--control-border);border-radius:var(--radius);font:700 clamp(18px,1.6vw,28px) var(--stat);min-height:68px}
+.prediction button:hover {border-color:var(--accent)}
 .assistant button {border-bottom:var(--line)}
-.assistant .options button[aria-pressed=true] {background:none;color:var(--orange);border-color:currentColor}
+.assistant .options button[aria-pressed=true] {background:none;color:var(--accent);border-color:currentColor}
 .assistant .answer {min-height:5em}
 .samples .assistant {padding:0 var(--gutter) 0 0}
 .community {margin-top:var(--section);padding:var(--section) 0 0;border-top:var(--line);border-radius:0;grid-template-columns:2fr 3fr}
@@ -41,9 +41,7 @@ article small {display:block;margin-top:10px}
 .community td:last-child,.community th:last-child {text-align:right}
 .community td:first-child,.community td:last-child,.steps b {font:700 22px var(--stat)}
 .community td p {font-size:14px}
-.closing {padding:66px 0;background:var(--orange);color:var(--ink)}
-.closing .button {background:var(--ink);color:white}
-.closing .button:hover {color:var(--orange)}
+.closing {padding:66px 0;background:var(--surface);color:var(--paper)}
 footer {font-size:14px;padding:56px 0 30px}
 footer>div+div {margin-top:38px;padding-top:24px;border-top:var(--line);font-size:12px}
 @media(max-width:1020px) {
