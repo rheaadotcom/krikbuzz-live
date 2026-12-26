@@ -3,15 +3,6 @@ import type { BallDelivery, InningsState, MatchState } from '../types/match.js'
 import type { EventStore } from './eventStore.js'
 import { replayDeliveries } from './matchEngine.js'
 
-function restore(snapshot: Prisma.JsonValue): MatchState {
-  const match = snapshot as unknown as MatchState
-  // Upgrade pre-Phase 4 snapshots without creating a new run or changing stored cursors.
-  if (match.remainingBalls === undefined) {
-    return replayDeliveries(match.runId, match.deliveries, match.revision - match.deliveries.length)
-  }
-  return match
-}
-
 function matchData(match: MatchState) {
   return {
     format: match.format, status: match.status, revision: match.revision,
@@ -24,6 +15,19 @@ function inningsData(innings: InningsState) {
   return { battingTeam, bowlingTeam, runs, wickets, legalBalls, completed, target, extras: innings.extras.total }
 }
 
+function settleOver(match: MatchState, ball: BallDelivery) {
+  const runs = match.deliveries.reduce((sum, d) =>
+    d.innings === ball.innings && d.overNumber === ball.overNumber ? sum + d.totalRuns : sum, 0)
+  const bucket = runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+'
+  return Prisma.sql`
+    INSERT INTO "PredictionResult" ("predictionId", "actualRuns", correct, points, "updatedAt")
+    SELECT id, ${runs}, bucket::text = ${bucket},
+      CASE WHEN bucket::text = ${bucket} THEN 10 ELSE 0 END, now()
+    FROM "Prediction" WHERE "matchId" = ${match.id} AND "runId" = ${BigInt(match.runId)}
+      AND innings = ${ball.innings} AND "over" = ${ball.overNumber}
+  `
+}
+
 async function recordInnings(tx: Prisma.TransactionClient, match: MatchState, innings: InningsState) {
   const key = { matchId: match.id, runId: BigInt(match.runId), number: innings.number }
   const data = inningsData(innings)
@@ -34,14 +38,24 @@ async function recordInnings(tx: Prisma.TransactionClient, match: MatchState, in
 
 export class PrismaEventStore implements EventStore {
   readonly mode = 'neon'
+  private upgradeSnapshot = false
   constructor(private readonly db: PrismaClient) {}
+
+  private restore(snapshot: Prisma.JsonValue): MatchState {
+    const match = snapshot as unknown as MatchState
+    // Upgrade pre-Phase 4 snapshots on their next successful write.
+    this.upgradeSnapshot = match.remainingBalls === undefined
+    return this.upgradeSnapshot
+      ? replayDeliveries(match.runId, match.deliveries, match.revision - match.deliveries.length)
+      : match
+  }
 
   async initialize(match: MatchState) {
     const read = () => this.db.match.findUnique({
       where: { id: match.id }, select: { snapshot: true },
     })
     const existing = await read()
-    if (existing) return restore(existing.snapshot)
+    if (existing) return this.restore(existing.snapshot)
 
     const first = match.innings[0]
     const players = (team: string, roster: { playerId: string; playerName: string }[]) =>
@@ -63,7 +77,7 @@ export class PrismaEventStore implements EventStore {
       // A concurrent seed/server may have committed the same match after our read.
       if (error instanceof Error && 'code' in error && error.code === 'P2002') {
         const winner = await read()
-        if (winner) return restore(winner.snapshot)
+        if (winner) return this.restore(winner.snapshot)
       }
       throw error
     }
@@ -101,12 +115,30 @@ export class PrismaEventStore implements EventStore {
     const runId = BigInt(match.runId)
     const innings = match.innings[ball.innings - 1]
     const frames = match.innings.slice(ball.innings - 1).map(frame => ({ number: frame.number, ...inningsData(frame) }))
+    const closing = innings.completed || (ball.legal && ball.ballNumber === 6)
+    const settlement = closing ? settleOver(match, ball) : null
+    const previous = match.deliveries.at(-2)
+    // The prediction endpoint locks the match and accepts only unstarted overs.
+    // Once any delivery in this over has committed, the set of picks is final.
+    const locked = previous?.innings === ball.innings && previous.overNumber === ball.overNumber
+    const settleNow = settlement && locked
+      ? Prisma.sql`, settled AS (${settlement} AND EXISTS (SELECT FROM advanced))`
+      : Prisma.empty
+    // The revision predicate guarantees that the stored arrays are the exact
+    // prefix of this cycle. Append in PostgreSQL instead of uploading them again.
+    const score = { ...match, deliveries: undefined, commentary: undefined }
+    const snapshot = this.upgradeSnapshot
+      ? Prisma.sql`${JSON.stringify(match)}::jsonb`
+      : Prisma.sql`${JSON.stringify(score)}::jsonb || jsonb_build_object(
+          'deliveries', (snapshot->'deliveries') || ${JSON.stringify([ball])}::jsonb,
+          'commentary', (snapshot->'commentary') || ${JSON.stringify(match.commentary.slice(-1))}::jsonb
+        )`
     // PostgreSQL executes this whole statement atomically. Every insert depends on
     // the winning revision update. Ordinary deliveries cost a single round trip.
     const append = Prisma.sql`
       WITH advanced AS (
         UPDATE "Match" SET revision = ${ball.sequence}, status = ${match.status},
-          snapshot = ${JSON.stringify(match)}::jsonb, "updatedAt" = now()
+          snapshot = ${snapshot}, "updatedAt" = now()
         WHERE id = ${match.id} AND "runId" = ${runId}
           AND revision = ${ball.sequence - 1} AND status = 'live'
         RETURNING id, "runId"
@@ -129,7 +161,7 @@ export class PrismaEventStore implements EventStore {
           ${ball.extras}, ${ball.totalRuns}, ${ball.legal}, ${ball.wickets},
           ${JSON.stringify(ball.scoreAfter)}::jsonb, ${new Date(ball.occurredAt)}, now()
         FROM advanced a RETURNING id
-      )
+      ) ${settleNow}
       INSERT INTO "Commentary" (id, "ballId", text, "updatedAt")
       SELECT id, id, ${ball.commentary}, now() FROM delivery
     `
@@ -138,22 +170,16 @@ export class PrismaEventStore implements EventStore {
         throw Object.assign(new Error('Stale match revision'), { code: 'P2025' })
       }
     }
-    if (!innings.completed && !(ball.legal && ball.ballNumber === 6)) return write(this.db)
-
-    // A second statement after the row lock sees any prediction that committed
-    // while the UPDATE waited for a concurrent fan request (READ COMMITTED).
-    const runs = match.deliveries.reduce((sum, d) =>
-      d.innings === ball.innings && d.overNumber === ball.overNumber ? sum + d.totalRuns : sum, 0)
-    const bucket = runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+'
-    await this.db.$transaction(async tx => {
-      await write(tx)
-      await tx.$executeRaw`
-        INSERT INTO "PredictionResult" ("predictionId", "actualRuns", correct, points, "updatedAt")
-        SELECT id, ${runs}, bucket::text = ${bucket},
-          CASE WHEN bucket::text = ${bucket} THEN 10 ELSE 0 END, now()
-        FROM "Prediction" WHERE "matchId" = ${match.id} AND "runId" = ${runId}
-          AND innings = ${ball.innings} AND "over" = ${ball.overNumber}
-      `
-    })
+    if (!settlement || locked) {
+      await write(this.db)
+    } else {
+      // A first-ball finish can race the last valid pick. A fresh READ COMMITTED
+      // snapshot after the UPDATE sees a pick that committed while it waited.
+      await this.db.$transaction(async tx => {
+        await write(tx)
+        await tx.$executeRaw(settlement)
+      })
+    }
+    this.upgradeSnapshot = false
   }
 }

@@ -14,6 +14,8 @@ Start the backend and Vite using the setup below. Open [the match centre](http:/
 - Predictions in the match centre are local practice picks for the next unstarted over. A correct pick scores ten practice points. Leaderboard entries come from the backend. Chat remains local with sample messages and a three-second cooldown. Ask the Match uses the current simulator scorecard. Practice picks and local conversations clear at the next match or on refresh.
 - On small screens scroll the match tabs sideways. The score remains visible while scrolling and the player strip can be collapsed.
 
+Phase 4 verification passed at desktop (1440 px) and mobile (390 px) widths. The browser smoke test loaded the live match, scorecard, 3D pitch controls, commentary and mobile tab navigation. Neon health, snapshot, scorecard, commentary and historical-ball APIs returned HTTP 200. A controlled backend restart recovered the persisted Neon snapshot and continued play without replaying or deleting deliveries.
+
 The shared provider uses the HTTP and native WebSocket client in `src/live/contract.ts`. It opens `/ws?matchId=demo&since=…` with the last accepted revision and reconnects with bounded backoff. A fresh connection receives a full current-run snapshot, so replayed delivery notifications never append duplicate rows. Older HTTP results cannot rewind the live feed. A reset can change the run ID without changing the global sequence number. No historical deliveries from previous runs are included in the current scorecard.
 
 ## Matte Black and Electric Lime

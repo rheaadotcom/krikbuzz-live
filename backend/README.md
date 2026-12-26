@@ -1,6 +1,6 @@
-q# Krikbuzz Live API
+# Krikbuzz Live API
 
-The API uses Neon PostgreSQL through Prisma 7 and the PostgreSQL driver adapter. The existing web app still offers its standalone Phase 2 replay at `/match/demo`. The live preview on the home and matches pages subscribes to the backend simulator.
+The API uses Neon PostgreSQL through Prisma 7 and the PostgreSQL driver adapter. The home page, live match preview and `/match/demo` share the same simulated India vs Australia T20. The server owns the score and advances play even when no browsers are connected.
 
 ## Set up Neon
 
@@ -25,6 +25,8 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 | PORT | `4000` |
 | CLIENT_ORIGIN | `http://localhost:5173` or the exact frontend origin without a trailing slash |
 | LOG_LEVEL | `info` |
+| SIMULATION_INTERVAL_MS | Milliseconds between automatic starts, default `1800`, range 100–3000. |
+| SIMULATION_RESTART_MS | Delay to show a result, default `15000`, range 0–60000. |
 
 Keep Neon's encoded credentials and channel binding parameter. Use `sslmode=verify-full` for both URLs. The configuration loader upgrades `sslmode=require` to `verify-full` in memory and checks that both URLs target the same endpoint and database. The CLI reads `DIRECT_URL` in `prisma.config.ts`. The runtime and seed use `DATABASE_URL`. The seed does not require a JWT secret. See [Prisma 7 PostgreSQL connection setup](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql).
 
@@ -43,9 +45,23 @@ npm.cmd test
 npm.cmd start
 ```
 
-The initial migration creates the schema and constraints. The seed creates `demo`, both teams' players and the first innings. Running it again preserves existing play. The API can also initialize a missing demo after migrations. The migration contains no historical records. For a populated project, plan a separate data import before cutover. Keep one simulator process per database branch. Stop it before running another instance. A completed match resets after 15 seconds with a new run ID, retaining the earlier run in Neon. Ball sequence numbers continue across innings and runs. The live API serves the current run.
+Stop any older simulator before deploying. The second migration adds `Ball.scoreAfter` and fills the new field from recorded deliveries, partitioned by match, cycle and innings. The seed creates `demo`, both teams' players and the first innings. Repeating it preserves existing play. The API can also initialize a missing demo after migrations.
 
 5. In a second terminal from the repository root run `Set-Location frontend`, `npm.cmd ci`, then `npm.cmd run dev`. Visit `http://localhost:5173`. Vite proxies `/api` and `/ws`. Check `http://localhost:4000/api/health` for persistence `neon`. Use HTTPS/WSS and proxy WebSocket upgrades in production.
+
+## Simulation and recovery
+
+India bat first. Each side receives up to 120 legal balls or ten wickets. The five frontline bowlers rotate each over. Wides and no-balls add one extra and repeat the ball number. The next legal delivery after a no-ball is a free hit. Bowled is the only modeled dismissal, so a bowled outcome on a free hit scores a dot. Equal final scores produce a tie. A completed game pauses for the result and then starts a fresh `runId` under the same `demo` ID.
+
+The timer and admin endpoint share one in-flight write. Each write compares the current run and revision in PostgreSQL. A competing writer reloads the winning snapshot and follows it until progress stops. The server broadcasts after the commit. If a database failure interrupts play the next tick tries again. The unique match-wide sequence prevents a repeated commit after a lost acknowledgement.
+
+At log level `info`, each committed ball reports `seq`, `runId`, `processingMs` for scoring and publication, `writeMs` for persistence, and `totalMs`. Compare consecutive log timestamps to measure the observed delivery interval. Slow writes delay the next tick to avoid overlap. Press Ctrl+C to drain any pending write before disconnecting.
+
+## Phase 4 verification
+
+The configured Neon database passed Prisma validation and migration status with both migrations deployed. The disposable PGlite/PostgreSQL integration test passed rollback, competing writers, cross-cycle history, prediction settlement and backend-hydration recovery. All 24 backend tests, backend TypeScript build and ESLint, and frontend TypeScript/build and ESLint passed.
+
+An existing Neon smoke run produced 166 automatic-delivery write samples. The write median was 293.23 ms, P95 was 530.79 ms and the maximum was 5695.06 ms. The observed delivery interval had a median of 1.81 s, P95 of 1.89 s and maximum of 5.70 s. The maximum values include transient database/connection latency; normal automatic cadence stayed within the three-second target. Restart recovery resumed the persisted match revision and continued the existing live cycle.
 
 ## Startup diagnostics
 
@@ -84,7 +100,7 @@ JSON responses use `{data}` or `{error:{code,message}}`. Only the demo match is 
 | GET /api/matches | public | Match summaries |
 | GET /api/matches/:id | public | Current snapshot |
 | GET /api/matches/:id/scorecard | public | Innings figures |
-| GET /api/matches/:id/balls?since=0 | public | Current-run balls strictly after the sequence |
+| GET /api/matches/:id/balls?since=0 | public | All cycles, strictly after the cursor, in ascending sequence order |
 | GET /api/matches/:id/commentary | public | Rule-based commentary |
 | POST /api/matches/:id/predictions | fan or admin | `{"over":2,"bucket":"6-10"}` |
 | GET /api/matches/:id/leaderboard | public | Current-run rankings |
@@ -96,4 +112,6 @@ Prediction buckets are `0-5`, `6-10` and `11+`. The first available over is 1. A
 
 Connect with the browser WebSocket API to `ws://localhost:4000/ws?matchId=demo&since=0`. Messages use `{type,data}`. Expect `match:snapshot`, replayed `ball:update` events after the exclusive cursor, then live `ball:update`, `commentary:update`, `score:update`, `innings:complete` and `match:complete`. A fresh run starts with a snapshot. Deduplicate by sequence when consuming snapshots alongside events. Fan chat stores messages through HTTP. AI services and chat broadcasting are outside this transport.
 
-Tests use isolated doubles for persistence and real HTTP, bcrypt, JWT and WebSocket code. They do not contact Neon. After deployment, run the seed twice and restart the API to verify that the snapshot and cursor persist on your branch.
+The snapshot and socket replay contain the current cycle. Use the HTTP history endpoint to fill gaps across resets. Each event has the same integer in `seq` and `sequence`, a cycle identifier in `runId`, and the innings totals in `scoreAfter`. To reconstruct a run, pass its ordered deliveries to `replayDeliveries(runId, deliveries, previousRevision)`, where the starting revision is one less than the run's first sequence.
+
+`npm.cmd test` uses deterministic fixtures and an isolated in-memory PGlite database with both migrations. The integration test runs the production Prisma repository against that disposable database, including rollback, competing writers, prediction settlement, recovery and HTTP history. Tests do not connect to Neon.

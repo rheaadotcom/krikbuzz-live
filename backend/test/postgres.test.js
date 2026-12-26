@@ -58,16 +58,16 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   assert.deepEqual(first.getMatch('demo'), other.getMatch('demo'))
   assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 1)
   assert.equal(await db.player.count({ where: { matchId: 'demo' } }), 22)
-  for (let i = 0; i < 5; i++) await first.advance('wicket')
-  // Fail the final insert on an over boundary and check every write rolls back.
+  for (let i = 0; i < 10; i++) await first.advance('wicket')
+  // Fail the final insert on a first-ball finish and check every write rolls back.
   await engine.exec('ALTER TABLE "Commentary" ADD CONSTRAINT fail_write CHECK (false) NOT VALID')
   const published = events.length
   await assert.rejects(first.advance('six'))
   assert.equal(events.length, published)
-  assert.equal((await db.match.findUniqueOrThrow({ where: { id: 'demo' } })).revision, 6)
-  assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 6)
+  assert.equal((await db.match.findUniqueOrThrow({ where: { id: 'demo' } })).revision, 11)
+  assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 11)
+  assert.equal((await db.innings.findFirstOrThrow({ where: { matchId: 'demo', number: 2 } })).runs, 0)
   await engine.exec('ALTER TABLE "Commentary" DROP CONSTRAINT fail_write')
-  for (let i = 0; i < 5; i++) await first.advance('wicket')
   await first.advance('double')
   const final = first.getMatch('demo')
   assert.equal(final.status, 'complete')
