@@ -23,6 +23,19 @@ const lineups: Record<TeamCode, string[]> = {
   ],
 }
 
+const bowlingOrder: Record<TeamCode, string[]> = {
+  IND: [
+    'Jasprit Bumrah', 'Mohammed Siraj', 'Mohammed Shami', 'Ravindra Jadeja',
+    'Kuldeep Yadav', 'Hardik Pandya', 'Rishabh Pant', 'Rohit Sharma',
+    'Virat Kohli', 'Shubman Gill', 'Suryakumar Yadav',
+  ],
+  AUS: [
+    'Mitchell Starc', 'Pat Cummins', 'Josh Hazlewood', 'Adam Zampa',
+    'Marcus Stoinis', 'Mitchell Marsh', 'Glenn Maxwell', 'Steve Smith',
+    'Travis Head', 'Alex Carey', 'David Warner',
+  ],
+}
+
 const outcomes: Array<[DeliveryKind, number]> = [
   ['dot', 27],
   ['single', 32],
@@ -58,7 +71,7 @@ function createInnings(
     isOut: false,
     dismissal: null,
   }))
-  const bowling = lineups[bowlingTeam].map(playerName => ({
+  const bowling = bowlingOrder[bowlingTeam].map(playerName => ({
     playerId: playerId(bowlingTeam, playerName),
     playerName,
     legalBalls: 0,
@@ -87,7 +100,7 @@ function createInnings(
   }
 }
 
-export function createDemoMatch(runId = 1): MatchState {
+export function createDemoMatch(runId = Date.now()): MatchState {
   const teams: MatchState['teams'] = [
     { code: 'IND', name: 'India' },
     { code: 'AUS', name: 'Australia' },
@@ -204,7 +217,6 @@ export function applyDelivery(
   const bowler = innings.bowling.find(({ playerId: id }) => id === innings.currentBowlerId)
   if (!bowler) throw new Error('The active bowler is not available')
 
-  const deliveryCount = state.deliveries.filter(ball => ball.innings === innings.number).length
   const overNumber = Math.floor(innings.legalBalls / 6) + 1
   const ballNumber = innings.legalBalls % 6 + 1
   const legal = kind !== 'wide' && kind !== 'no-ball'
@@ -222,7 +234,7 @@ export function applyDelivery(
   const extras = kind === 'wide' || kind === 'no-ball' ? 1 : 0
   const wickets = kind === 'wicket' ? 1 : 0
   const totalRuns = batterRuns + extras
-  const sequence = deliveryCount + 1
+  const sequence = state.revision + 1
 
   batter.runs += batterRuns
   if (kind !== 'wide') batter.ballsFaced++
@@ -295,6 +307,7 @@ export function applyDelivery(
   const commentary: CommentaryEntry = {
     id: delivery.id,
     matchId: state.id,
+    runId: state.runId,
     innings: innings.number,
     sequence,
     kind,

@@ -85,6 +85,7 @@ export interface BallDelivery {
 export interface CommentaryEntry {
   id: string
   matchId: string
+  runId: number
   innings: number
   sequence: number
   kind: DeliveryKind

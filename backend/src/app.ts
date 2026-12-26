@@ -1,8 +1,8 @@
+import { accountRoutes, type AccountContext } from './routes/accountRoutes.js'
 import cors from 'cors'
 import express, { type Express, type RequestHandler } from 'express'
 import type { Logger } from 'pino'
 import { healthController } from './controllers/healthController.js'
-import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js'
 import { createMatchRouter } from './routes/matchRoutes.js'
 import type { MatchService } from './services/matchService.js'
 import { AppError, createErrorHandler, notFoundHandler } from './middleware/errorHandler.js'
@@ -13,7 +13,7 @@ function requestLogger(logger: Logger): RequestHandler {
     response.once('finish', () => {
       logger.info({
         method: request.method,
-        path: request.originalUrl,
+        path: request.path,
         statusCode: response.statusCode,
         durationMs: Date.now() - startedAt,
       }, 'http_request')
@@ -26,6 +26,7 @@ export function createApp(
   matches: MatchService,
   logger: Logger,
   clientOrigins: string,
+  accounts?: AccountContext,
 ): Express {
   const app = express()
   const allowedOrigins = clientOrigins.split(',').map(origin => origin.trim()).filter(Boolean)
@@ -43,6 +44,7 @@ export function createApp(
   app.use(requestLogger(logger))
   app.get('/api/health', healthController(matches))
   app.use('/api/matches', createMatchRouter(matches))
+  if (accounts) app.use('/api', accountRoutes(accounts, matches))
   app.use(notFoundHandler())
   app.use(createErrorHandler(logger))
 

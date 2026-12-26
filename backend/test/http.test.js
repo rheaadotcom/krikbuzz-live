@@ -22,7 +22,8 @@ test('REST endpoints return the consistent data envelope and 404 for unknown mat
 
   t.after(async () => {
     matches.stop()
-    await new Promise(resolve => io.close(resolve))
+    io.close()
+    await new Promise(resolve => server.close(resolve))
   })
 
   const endpoints = [

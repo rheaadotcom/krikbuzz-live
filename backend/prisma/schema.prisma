@@ -1,0 +1,166 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  fan
+  admin
+}
+
+enum Bucket {
+  LOW  @map("0-5")
+  MID  @map("6-10")
+  HIGH @map("11+")
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique @db.VarChar(254)
+  name         String        @db.VarChar(64)
+  passwordHash String        @db.Char(60)
+  role         Role          @default(fan)
+  predictions  Prediction[]
+  messages     ChatMessage[]
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+}
+
+model Match {
+  id        String        @id
+  format    String
+  status    String
+  runId     BigInt
+  revision  Int           @default(0)
+  snapshot  Json
+  innings   Innings[]
+  players   Player[]
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([status, updatedAt])
+}
+
+model Player {
+  id        String
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id])
+  name      String
+  team      String
+  batting   Ball[]   @relation("batter")
+  bowling   Ball[]   @relation("bowler")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([matchId, id])
+  @@index([matchId, team])
+}
+
+model Innings {
+  matchId     String
+  match       Match        @relation(fields: [matchId], references: [id])
+  runId       BigInt
+  number      Int
+  battingTeam String
+  bowlingTeam String
+  runs        Int          @default(0)
+  wickets     Int          @default(0)
+  legalBalls  Int          @default(0)
+  extras      Int          @default(0)
+  completed   Boolean      @default(false)
+  target      Int?
+  balls       Ball[]
+  predictions Prediction[]
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@id([matchId, runId, number])
+}
+
+model Ball {
+  id         String      @id
+  matchId    String
+  runId      BigInt
+  innings    Int
+  frame      Innings     @relation(fields: [matchId, runId, innings], references: [matchId, runId, number])
+  sequence   Int
+  overNumber Int
+  ballNumber Int
+  kind       String
+  batterId   String
+  bowlerId   String
+  batter     Player      @relation("batter", fields: [matchId, batterId], references: [matchId, id])
+  bowler     Player      @relation("bowler", fields: [matchId, bowlerId], references: [matchId, id])
+  batterRuns Int
+  extras     Int
+  totalRuns  Int
+  legal      Boolean
+  wickets    Int
+  occurredAt DateTime    @db.Timestamptz(3)
+  commentary Commentary?
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([matchId, sequence])
+  @@index([matchId, runId, innings, overNumber])
+  @@index([matchId, batterId])
+  @@index([matchId, bowlerId])
+}
+
+model Prediction {
+  id        String            @id @default(uuid()) @db.Uuid
+  userId    String            @db.Uuid
+  user      User              @relation(fields: [userId], references: [id])
+  matchId   String
+  runId     BigInt
+  innings   Int
+  frame     Innings           @relation(fields: [matchId, runId, innings], references: [matchId, runId, number])
+  over      Int
+  bucket    Bucket
+  result    PredictionResult?
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, matchId, runId, innings, over])
+  @@index([matchId, runId, innings, over])
+}
+
+model PredictionResult {
+  predictionId String     @id @db.Uuid
+  prediction   Prediction @relation(fields: [predictionId], references: [id])
+  actualRuns   Int
+  correct      Boolean
+  points       Int
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id])
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id])
+  message   String   @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([matchId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Commentary {
+  id        String   @id
+  ballId    String   @unique
+  ball      Ball     @relation(fields: [ballId], references: [id])
+  text      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}

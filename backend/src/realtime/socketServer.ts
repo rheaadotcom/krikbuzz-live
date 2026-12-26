@@ -1,76 +1,42 @@
-import type { Server as HttpServer } from 'node:http'
-import { Server } from 'socket.io'
-import { z } from 'zod'
+import type { Server } from 'node:http'
 import type { Logger } from 'pino'
-import type { MatchService, MatchUpdate } from '../services/matchService.js'
+import { WebSocket, WebSocketServer } from 'ws'
+import type { MatchService } from '../services/matchService.js'
 
-const joinPayload = z.object({ matchId: z.string().min(1).max(64) })
-
-function roomName(matchId: string): string {
-  return `match:${matchId}`
-}
-
-export function createSocketServer(
-  httpServer: HttpServer,
-  matches: MatchService,
-  logger: Logger,
-  clientOrigins: string,
-): Server {
-  const io = new Server(httpServer, {
-    cors: {
-      origin: clientOrigins.split(',').map(origin => origin.trim()).filter(Boolean),
-      methods: ['GET', 'POST'],
-    },
-  })
-
-  io.on('connection', socket => {
-    logger.info({ socketId: socket.id }, 'socket_connected')
-
-    socket.on('match:join', (payload: unknown) => {
-      const parsed = joinPayload.safeParse(payload)
-      if (!parsed.success) {
-        socket.emit('match:error', { code: 'INVALID_MATCH_ID', message: 'A valid match ID is required.' })
-        return
+export function createSocketServer(server: Server, matches: MatchService, logger: Logger, origin: string) {
+  const sockets = new WebSocketServer({ server, path: '/ws', maxPayload: 1024,
+    verifyClient: (info: { origin: string }) => !info.origin || info.origin === origin })
+  sockets.on('connection', (socket, request) => {
+    const params = new URL(request.url!, 'http://localhost').searchParams
+    const id = params.get('matchId') ?? ''
+    const since = params.get('since') ?? '0'
+    const match = matches.getMatch(id)
+    socket.on('error', () => logger.warn('WebSocket connection error'))
+    if (!match || !/^\d+$/.test(since) || !Number.isSafeInteger(Number(since))) {
+      socket.close(1008, 'Invalid match or cursor')
+      return
+    }
+    const send = (type: string, data: unknown) => {
+      if (socket.readyState !== WebSocket.OPEN) return
+      if (socket.bufferedAmount > 1000000) return socket.terminate()
+      socket.send(JSON.stringify({ type, data }))
+    }
+    send('match:snapshot', match)
+    for (const ball of match.deliveries) {
+      if (ball.sequence > Number(since)) send('ball:update', ball)
+    }
+    const unsubscribe = matches.subscribe(update => {
+      if (update.match.id !== id) return
+      if (update.type === 'delivery') {
+        send('ball:update', update.delivery)
+        send('commentary:update', update.match.commentary.at(-1))
+        send('score:update', update.match)
+      } else {
+        send(update.type === 'reset' ? 'match:snapshot' :
+          update.type === 'innings-complete' ? 'innings:complete' : 'match:complete', update.match)
       }
-      const match = matches.getMatch(parsed.data.matchId)
-      if (!match) {
-        socket.emit('match:error', { code: 'MATCH_NOT_FOUND', message: 'No match exists with that ID.' })
-        return
-      }
-      socket.join(roomName(match.id))
-      socket.emit('match:snapshot', match)
     })
-
-    socket.on('match:leave', (payload: unknown) => {
-      const parsed = joinPayload.safeParse(payload)
-      if (parsed.success) void socket.leave(roomName(parsed.data.matchId))
-    })
-
-    socket.on('disconnect', reason => {
-      logger.info({ socketId: socket.id, reason }, 'socket_disconnected')
-    })
+    socket.once('close', unsubscribe)
   })
-
-  const unsubscribe = matches.subscribe(update => publishUpdate(io, update))
-  io.once('close', unsubscribe)
-  return io
-}
-
-function publishUpdate(io: Server, update: MatchUpdate): void {
-  const room = roomName(update.match.id)
-  if (update.type === 'reset') {
-    io.to(room).emit('match:snapshot', update.match)
-    return
-  }
-  if (update.type === 'delivery') {
-    io.to(room).emit('ball:update', update.delivery)
-    io.to(room).emit('score:update', update.match)
-    io.to(room).emit('commentary:update', update.match.commentary.at(-1))
-    return
-  }
-  if (update.type === 'innings-complete') {
-    io.to(room).emit('innings:complete', update.match)
-    return
-  }
-  io.to(room).emit('match:complete', update.match)
+  return sockets
 }

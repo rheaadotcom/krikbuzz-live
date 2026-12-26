@@ -21,11 +21,18 @@ export function notFoundHandler(): RequestHandler {
 
 export function createErrorHandler(logger: Logger): ErrorRequestHandler {
   return (error: unknown, request, response, _next) => {
+    void _next
     if (error instanceof AppError) {
       sendError(response, error.status, error.code, error.message)
       return
     }
-    logger.error({ err: error, method: request.method, path: request.path }, 'Unhandled request error')
+    if (error && typeof error === 'object' && 'type' in error) {
+      if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
+        sendError(response, error.type === 'entity.too.large' ? 413 : 400, 'INVALID_BODY', 'Invalid JSON request body.')
+        return
+      }
+    }
+    logger.error({ errorType: error instanceof Error ? error.name : 'unknown', method: request.method, path: request.path }, 'Unhandled request error')
     sendError(response, 500, 'INTERNAL_ERROR', 'An unexpected error occurred.')
   }
 }

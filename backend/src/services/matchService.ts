@@ -23,7 +23,6 @@ export class MatchService {
   private readonly listeners = new Set<Listener>()
   private interval: NodeJS.Timeout | undefined
   private restartTimer: NodeJS.Timeout | undefined
-  private persistenceQueue: Promise<void> = Promise.resolve()
   private running = false
   private advancing = false
 
@@ -44,14 +43,14 @@ export class MatchService {
   }
 
   async initialize(): Promise<void> {
-    this.persistenceQueue = this.persistenceQueue.then(() =>
-      this.eventStore.initialize(structuredClone(this.state)))
-    await this.persistenceQueue
+    const saved = await this.eventStore.initialize(structuredClone(this.state))
+    if (saved) this.state = saved
   }
 
   start(): void {
     if (this.running) return
     this.running = true
+    if (this.state.status === 'complete') return this.scheduleRestart()
     this.scheduleNextBall()
   }
 
@@ -103,25 +102,24 @@ export class MatchService {
     return structuredClone(this.state.commentary)
   }
 
-  advance(kind?: DeliveryKind): BallDelivery | null {
+  async advance(kind?: DeliveryKind): Promise<BallDelivery | null> {
     if (this.advancing || this.state.status !== 'live') return null
     this.advancing = true
     try {
+      const next = structuredClone(this.state)
       const deliveryResult = applyDelivery(
-        this.state,
+        next,
         kind ?? createNextOutcome(this.state, this.random),
       )
-      const match = structuredClone(this.state)
+      await this.eventStore.persistDelivery(next, deliveryResult.delivery)
+      this.state = next
+      const match = structuredClone(next)
       this.publish({ type: 'delivery', match, delivery: deliveryResult.delivery })
       if (deliveryResult.inningsCompleted) this.publish({ type: 'innings-complete', match })
       if (deliveryResult.matchCompleted) {
         this.publish({ type: 'match-complete', match })
         this.scheduleRestart()
       }
-      this.persistenceQueue = this.persistenceQueue.then(() =>
-        this.eventStore.persistDelivery(match, deliveryResult.delivery)).catch(error => {
-        this.logger.error({ err: error, deliveryId: deliveryResult.delivery.id }, 'Failed to persist match delivery')
-      })
       return deliveryResult.delivery
     } finally {
       this.advancing = false
@@ -131,10 +129,9 @@ export class MatchService {
   private scheduleNextBall(): void {
     if (!this.running || this.interval) return
     this.interval = setInterval(() => {
-      this.interval = undefined
-      if (!this.running) return
-      this.advance()
-      if (this.state.status === 'live') this.scheduleNextBall()
+      if (this.running && this.state.status === 'live') void this.advance().catch(() => {
+        this.logger.error('Delivery failed to commit. Retrying on the next tick.')
+      })
     }, this.intervalMs)
   }
 
@@ -150,14 +147,19 @@ export class MatchService {
 
   private async restartDemo(): Promise<void> {
     if (!this.running) return
-    this.state = createDemoMatch(this.state.runId + 1)
-    const match = structuredClone(this.state)
-    this.persistenceQueue = this.persistenceQueue.then(() => this.eventStore.initialize(match)).catch(error => {
-      this.logger.error({ err: error, matchId: match.id }, 'Failed to initialize the next demo run')
-    })
-    await this.persistenceQueue
-    this.publish({ type: 'reset', match: structuredClone(this.state) })
-    this.scheduleNextBall()
+    const next = createDemoMatch(this.state.runId + 1)
+    next.revision = this.state.revision
+    try {
+      if (this.eventStore.reset) await this.eventStore.reset(next, this.state.runId)
+      else await this.eventStore.initialize(next)
+    } catch {
+      this.logger.error('Failed to initialize the next demo run')
+      this.scheduleRestart()
+      return
+    }
+    this.state = next
+    this.publish({ type: 'reset', match: structuredClone(next) })
+    if (this.running) this.scheduleNextBall()
   }
 
   private publish(update: MatchUpdate): void {

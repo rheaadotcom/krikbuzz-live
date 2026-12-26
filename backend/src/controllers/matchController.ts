@@ -53,7 +53,13 @@ export function getBalls(matches: MatchService): RequestHandler {
       sendError(response, 404, 'MATCH_NOT_FOUND', 'No match exists with that ID.')
       return
     }
-    sendData(response, balls)
+    const cursor = z.string().regex(/^\d+$/).transform(Number).refine(Number.isSafeInteger)
+      .safeParse(request.query.since ?? '0')
+    if (!cursor.success) {
+      sendError(response, 400, 'INVALID_CURSOR', 'since must be a non-negative integer.')
+      return
+    }
+    sendData(response, balls.filter(ball => ball.sequence > cursor.data))
   }
 }
 
