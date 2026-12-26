@@ -19,6 +19,7 @@ test('signup, login, server roles and fan contracts', async t => {
   const chats = []
   const restrictions = []
   const reports = []
+  const revocations = new Set()
   const db = {
     user: {
       create({ data }) {
@@ -92,6 +93,15 @@ test('signup, login, server roles and fan contracts', async t => {
     aIInsight: {
       upsert: () => ({ id: randomUUID() }),
     },
+    securityThrottle: {
+      findUnique: async () => null,
+      upsert: async () => ({ count: 1 }),
+      update: async () => ({ count: 2 }),
+    },
+    jWTRevocation: {
+      findUnique: async ({ where }) => revocations.has(where.jti) ? { jti: where.jti } : null,
+      create: async ({ data }) => { revocations.add(data.jti); return data },
+    },
   }
   const server = createApp(matches, logger, 'http://localhost:5173', { db, config }).listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -152,7 +162,6 @@ test('signup, login, server roles and fan contracts', async t => {
   assert.equal((await (await fetch(base + 'me/stats', {
     headers: { authorization: 'Bearer ' + token },
   })).json()).data.rank, 1)
-  assert.equal((await post('me/signout', {}, 200, token)).signedOut, true)
   assert.equal((await fetch(base + path + 'chat?limit=101')).status, 400)
   await new Promise(resolve => setTimeout(resolve, 3_100))
   await post(path + 'chat', { message: 'Visit https://example.invalid' }, 403, token)
@@ -175,4 +184,6 @@ test('signup, login, server roles and fan contracts', async t => {
   assert.equal((await fetch(base + path + 'balls?since=-1')).status, 400)
   account.role = 'fan'
   await post(path + 'simulate', {}, 403, token)
+  assert.equal((await post('me/signout', {}, 200, token)).signedOut, true)
+  assert.equal((await fetch(base + 'me', { headers: { authorization: 'Bearer ' + token } })).status, 401)
 })

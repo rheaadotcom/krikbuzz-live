@@ -85,6 +85,16 @@ The API supports authentication, real predictions, scoring, fan chat, moderation
 
 The Predictions tab submits one server-authoritative pick per next over, shows a live countdown and displays saved history. The Leaderboard tab switches between the current match and global rankings. The Fan chat tab loads approved history, adds an authenticated composer, emoji controls, report feedback and WebSocket delivery. The account route displays initials, rank, points, accuracy, streak and prediction totals.
 
+## Phase 7 production configuration
+
+Production frontend values use `VITE_API_BASE_URL` for HTTPS API requests and `VITE_SOCKET_URL` for WSS. Leave both empty for same-origin development; Vite proxies `/api` and `/ws` to the local backend.
+
+Deploy the repository with `vercel.json`. Configure the exact verified backend origin in Vercel variables and the exact Vercel HTTPS origin in Render `CLIENT_ORIGIN`. A public URL must be verified before it is documented as deployed.
+
+The backend is prepared for Render through `render.yaml`: Node 22.23.2, `npm ci`, Prisma generation/build, non-destructive `prisma migrate deploy`, `npm start`, `/api/health` checks and `0.0.0.0` binding. Hosting sleep behavior may pause the continuous simulator while the service is suspended; an active instance resumes the persisted match state.
+
+No public deployment URL is claimed in this repository until hosted credentials are available and HTTPS/WSS smoke checks pass.
+
 Browser verification screenshots: [desktop predictions](../previews/phase6/predictions-desktop.png), [desktop leaderboard](../previews/phase6/leaderboard-desktop.png), [mobile chat](../previews/phase6/chat-mobile.png), [desktop profile](../previews/phase6/profile-desktop.png).
 
 ## Phase 1.5 visual audit

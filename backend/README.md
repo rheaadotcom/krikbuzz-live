@@ -158,3 +158,38 @@ Asynchronous AI enhancements use `commentary:updated` with `runId`, `sequence`, 
 The snapshot and socket replay contain the current cycle. Use the HTTP history endpoint to fill gaps across resets. Each event has the same integer in `seq` and `sequence`, a cycle identifier in `runId`, and the innings totals in `scoreAfter`. To reconstruct a run, pass its ordered deliveries to `replayDeliveries(runId, deliveries, previousRevision)`, where the starting revision is one less than the run's first sequence.
 
 `npm.cmd test` uses deterministic fixtures and an isolated in-memory PGlite database with both migrations. The integration test runs the production Prisma repository against that disposable database, including rollback, competing writers, prediction settlement, recovery and HTTP history. Tests do not connect to Neon.
+
+## Production deployment
+
+The repository includes `render.yaml` for a Render Web Service and `vercel.json` for the frontend. The Render plan and credentials must be configured in the Render dashboard; no paid plan or deployment service is purchased automatically.
+
+Render configuration:
+
+```text
+Root directory: backend
+Build command: npm ci && npm run build && npm run db:deploy
+Start command: npm start
+Health check: /api/health
+Node.js: 22.23.2
+Port: provided automatically through PORT
+```
+
+Set `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `CLIENT_ORIGIN`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_ENABLED`, `AI_TIMEOUT_MS`, and the optional simulator settings in Render environment configuration. `DATABASE_URL` must use the Neon pooler and `DIRECT_URL` the direct Neon endpoint. Both must use verified TLS.
+
+Vercel configuration:
+
+```text
+Root directory: repository root
+Build command: cd frontend && npm ci && npm run build
+Output directory: frontend/dist
+Environment: VITE_API_BASE_URL=https://<verified-backend-origin>
+Optional: VITE_SOCKET_URL=wss://<verified-backend-origin>
+```
+
+Set `CLIENT_ORIGIN` in Render to the exact verified HTTPS Vercel origin. Configure CORS and WebSocket origin validation after the public URL exists. Do not set a Neon URL or JWT/Gemini secret as a `VITE_*` variable.
+
+Neon migrations run through `npm run db:deploy`, using `DIRECT_URL`; reset commands must never be used. The backend acquires a PostgreSQL advisory lock before starting the simulator, preventing concurrent instances from advancing the same demo match.
+
+The current Gemini key is invalid. Live commentary, Ask the Match and moderation fall back deterministically while `AI_ENABLED=false`. Replace the key in the Render environment and set `AI_ENABLED=true` only after a successful provider request.
+
+The public deployment URLs are not claimed until Vercel and Render are connected, built and verified over HTTPS/WSS.

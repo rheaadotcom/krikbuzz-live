@@ -252,3 +252,23 @@ model AIInsight {
   @@unique([matchId, runId, revision, kind])
   @@index([matchId, runId, revision])
 }
+
+model SecurityThrottle {
+  key       String   @id @db.VarChar(256)
+  count     Int
+  resetAt   DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([resetAt])
+}
+
+model JWTRevocation {
+  jti       String   @id @db.VarChar(64)
+  userId    String   @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}

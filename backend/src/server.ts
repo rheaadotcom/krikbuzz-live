@@ -28,6 +28,12 @@ try {
   const logger = createLogger(config.LOG_LEVEL)
   stage = 'database readiness'
   await withDatabase(config.DATABASE_URL, logger, async db => {
+    const [ownership] = await db.$queryRaw<{ locked: boolean }[]>`
+      SELECT pg_try_advisory_lock(hashtext('krikbuzz-live-demo')) AS locked
+    `
+    if (!ownership?.locked) {
+      throw new Error('Another backend instance owns the demo simulator lock')
+    }
     stage = 'demo initialization'
     const ai = new AIService(config)
     const matches = new MatchService(new PrismaEventStore(db), logger,
@@ -50,6 +56,7 @@ try {
       for (const client of io.clients) client.terminate()
       io.close()
       await Promise.all([stopped, new Promise<void>(resolve => server.close(() => resolve()))])
+      await db.$executeRaw`SELECT pg_advisory_unlock(hashtext('krikbuzz-live-demo'))`
     }
   })
   logger.info('Backend stopped')

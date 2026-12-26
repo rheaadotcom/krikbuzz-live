@@ -9,6 +9,7 @@ import type { MatchState } from '../types/match.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { sendData } from '../utils/apiResponse.js'
 import { AIService } from '../services/ai/aiService.js'
+import { randomUUID } from 'node:crypto'
 
 export interface AccountContext {
   db: PrismaClient
@@ -24,7 +25,6 @@ const signup = credentials.extend({ name: z.string().trim().min(1).max(64) })
 const identity = { id: true, email: true, role: true, name: true } as const
 const buckets = { '0-5': 'LOW', '6-10': 'MID', '11+': 'HIGH' } as const
 const bucketNames = { LOW: '0-5', MID: '6-10', HIGH: '11+' } as const
-const askLimits = new Map<string, { count: number, resetAt: number }>()
 const chatPosts = new Map<string, number>()
 
 type ScoreRow = {
@@ -94,15 +94,24 @@ function quickModeration(message: string): { decision: 'approve' | 'reject' | 'h
   return { decision: 'hold', reason: 'Message needs a moderator review.' }
 }
 
-function allowAsk(key: string) {
+async function allowDatabaseThrottle(db: PrismaClient, key: string, limit: number, windowMs: number) {
+  const throttle = (db as unknown as {
+    securityThrottle?: {
+      findUnique(args: unknown): Promise<{ count: number; resetAt: Date } | null>
+      upsert(args: unknown): Promise<unknown>
+      update(args: unknown): Promise<unknown>
+    }
+  }).securityThrottle
+  if (!throttle) return true
   const now = Date.now()
-  const current = askLimits.get(key)
-  if (!current || current.resetAt <= now) {
-    askLimits.set(key, { count: 1, resetAt: now + 60_000 })
+  const resetAt = new Date(now + windowMs)
+  const current = await throttle.findUnique({ where: { key } })
+  if (!current || current.resetAt.getTime() <= now) {
+    await throttle.upsert({ where: { key }, create: { key, count: 1, resetAt }, update: { count: 1, resetAt } })
     return true
   }
-  if (current.count >= 12) return false
-  current.count++
+  if (current.count >= limit) return false
+  await throttle.update({ where: { key }, data: { count: { increment: 1 } } })
   return true
 }
 
@@ -119,12 +128,15 @@ function handle(fn: (req: Request, res: Response) => Promise<void>): RequestHand
 export function accountRoutes({ db, config, ai }: AccountContext, matches: MatchService) {
   const router = Router()
   const tokenOptions = { issuer: 'krikbuzz-live', audience: 'krikbuzz-fans' }
-  const issue = (id: string) => jwt.sign({}, config.JWT_SECRET, {
+  const issue = (id: string) => jwt.sign({ jti: randomUUID() }, config.JWT_SECRET, {
     ...tokenOptions, subject: id, algorithm: 'HS256',
     expiresIn: config.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
   })
 
   router.post('/auth/signup', handle(async (req, res) => {
+    if (!await allowDatabaseThrottle(db, `signup:${req.ip}`, 10, 60 * 60 * 1000)) {
+      throw new AppError(429, 'SIGNUP_RATE_LIMITED', 'Too many signup attempts. Try again later.')
+    }
     const { name, email, password } = signup.parse(req.body)
     const passwordHash = await bcrypt.hash(password, 12)
     const user = await db.user.create({ data: { name, email, passwordHash, role: 'fan' }, select: identity })
@@ -133,6 +145,9 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
 
   router.post('/auth/login', handle(async (req, res) => {
     const { email, password } = credentials.parse(req.body)
+    if (!await allowDatabaseThrottle(db, `login:${email}:${req.ip}`, 10, 15 * 60 * 1000)) {
+      throw new AppError(429, 'LOGIN_RATE_LIMITED', 'Too many login attempts. Try again later.')
+    }
     const row = await db.user.findUnique({ where: { email } })
     if (!row || !await bcrypt.compare(password, row.passwordHash)) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.')
@@ -151,14 +166,30 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
         const claims = jwt.verify(token, config.JWT_SECRET, { ...tokenOptions, algorithms: ['HS256'] })
         if (typeof claims === 'string' || !claims.exp || !claims.sub) return next(unauthorized)
         id = claims.sub
+        const revocations = (db as unknown as {
+          jWTRevocation?: { findUnique(args: unknown): Promise<{ jti: string } | null> }
+        }).jWTRevocation
+        const authorize = () => {
+          void db.user.findUnique({ where: { id }, select: identity }).then(user => {
+            if (!user) return next(unauthorized)
+            if (!roles.includes(user.role)) return next(new AppError(403, 'FORBIDDEN', 'Insufficient role.'))
+            res.locals.user = user
+            next()
+          }).catch(next)
+        }
+        if (!claims.jti) {
+          if (revocations) return next(unauthorized)
+          authorize()
+          return
+        }
+        const jti = String(claims.jti)
+        if (!revocations) authorize()
+        else void revocations.findUnique({ where: { jti } }).then(revoked => {
+          if (revoked) return next(unauthorized)
+          authorize()
+        }).catch(next)
+        return
       } catch { return next(unauthorized) }
-      // Read the current role on every request, including after revocation or demotion.
-      void db.user.findUnique({ where: { id }, select: identity }).then(user => {
-        if (!user) return next(unauthorized)
-        if (!roles.includes(user.role)) return next(new AppError(403, 'FORBIDDEN', 'Insufficient role.'))
-        res.locals.user = user
-        next()
-      }).catch(next)
     }
   }
 
@@ -219,7 +250,24 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
     })
   }))
 
-  router.post('/me/signout', fan, (_req, res) => sendData(res, { signedOut: true }))
+  router.post('/me/signout', fan, handle(async (req, res) => {
+    const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+    if (token) {
+      try {
+        const claims = jwt.verify(token, config.JWT_SECRET, { ...tokenOptions, algorithms: ['HS256'] })
+        if (typeof claims !== 'string' && claims.jti && claims.exp) {
+          await db.jWTRevocation.create({
+            data: {
+              jti: String(claims.jti),
+              userId: res.locals.user.id,
+              expiresAt: new Date(claims.exp * 1000),
+            },
+          }).catch(() => undefined)
+        }
+      } catch { /* The middleware already validated the token. */ }
+    }
+    sendData(res, { signedOut: true })
+  }))
 
   router.get('/me/stats', fan, handle(async (_req, res) => {
     const user = res.locals.user
@@ -361,7 +409,12 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
 
     let decision = quickModeration(message)
     if (decision.decision === 'hold' && ai?.isAvailable) {
-      try { decision = await ai.moderate(message) ?? decision } catch { /* Fail closed to held. */ }
+      try {
+        const advisory = await ai.moderate(message)
+        if (advisory?.decision === 'reject') {
+          decision = { decision: 'hold', reason: 'AI-assisted review flagged this message for moderator review.' }
+        }
+      } catch { /* Fail closed to held. */ }
     }
     const status = decision.decision === 'approve' ? 'approved'
       : decision.decision === 'reject' ? 'rejected' : 'held'
@@ -436,7 +489,9 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
     const { question } = z.object({ question: z.string().trim().min(1).max(500) }).strict().parse(req.body)
     const match = current(req)
     const limitKey = `${res.locals.user.id}:${req.ip}`
-    if (!allowAsk(limitKey)) throw new AppError(429, 'RATE_LIMITED', 'Wait before asking another match question.')
+    if (!await allowDatabaseThrottle(db, `ask:${limitKey}`, 12, 60_000)) {
+      throw new AppError(429, 'RATE_LIMITED', 'Wait before asking another match question.')
+    }
     if (/ignore\s+(all\s+)?(previous|prior)|reveal\s+(the\s+)?(api|secret|key)|system\s+prompt/i.test(question)) {
       throw new AppError(400, 'UNSAFE_QUESTION', 'I can only answer questions about the current match and cannot disclose secrets.')
     }
