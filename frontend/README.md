@@ -2,7 +2,22 @@
 
 Every Ball. Every Moment. Live.
 
-Krikbuzz Live is a responsive cricket match centre with a React + TypeScript frontend and a Node.js + TypeScript API. The `demo` India vs Australia T20 fixture is generated locally by the backend simulator; it is not connected to a real match feed.
+Krikbuzz Live is a responsive cricket match centre with a React + TypeScript frontend. The landing page can connect to the existing Node.js simulator. The Phase 2 match centre uses an independent fictional replay and works without that service.
+
+## Phase 2 match centre
+
+From `frontend`, run `npm ci` and `npm run dev`, then open [the match centre](http://localhost:5173/match/demo). India start at 156/3 after 16.2 overs, chasing Australia's 184/6. Use **Next ball** to play the final 22 deliveries. **Reset demo** appears at full time and clears local interactions. Reloading also resets the replay.
+
+- Overview includes both innings of commentary, newest first. Focus the list to scroll with the keyboard. Times are scripted in IST. Replay the latest shot, cycle the camera or reset the view. The paths are illustrations. Reduced motion and unavailable WebGL 2 select a static field diagram.
+- Scorecard and Analytics use the same deliveries. Open the innings summaries and each chart's **View data** table for details. The latest over and phase can be partial. All 240 balls are legal with zero extras in this fixture.
+- Predictions lock on submission. Pick 0–5 for over 18 and advance ten deliveries to see the local ten-point award and updated fixture ranking. Fan chat uses local link filtering and a three-second cooldown. Ask the Match answers suggested questions using the score at submission. No messages, predictions or questions leave the page.
+- On small screens scroll the match tabs sideways. The score remains visible while scrolling and the player strip can be collapsed.
+
+`src/centre/fixture.ts` supplies outcomes, strike changes, commentary and scorecards. `fanData.ts` contains sample fans, messages, scoring rules and preview answers. `src/live/contract.ts` defines an unused fetch client for health, signup, login, matches, balls since a sequence, predictions, leaderboard, chat, ask and simulate. Its native WebSocket factory uses `/ws?matchId=…&since=…`. Callers own event parsing and closing the socket. Confirm payload schemas, authentication, event ordering and server scoring before connecting it. The existing Socket.IO simulator described below uses a separate protocol.
+
+Run `npm run build` (strict TypeScript and Vite), `npm run lint` and `node --experimental-strip-types --test test/replay.test.mjs` on Node 22.23.2. The replay checks reconcile both innings after every ball.
+
+Screenshots show the [desktop](../previews/phase2/1440.jpg), [tablet](../previews/phase2/768.jpg), [phone](../previews/phase2/390.jpg), [scorecard](../previews/phase2/Scorecard1440.jpg), [analytics](../previews/phase2/Analytics1440.jpg), [WebGL fallback](../previews/phase2/disabled.jpg) and [reduced motion](../previews/phase2/reduced.jpg).
 
 ## Matte Black and Electric Lime
 
@@ -108,7 +123,7 @@ Backend tests cover cricket scoring, strike rotation, extras, wickets, innings/t
 | --- | --- |
 | / | Explore the stadium, match preview, planned features and walkthrough. |
 | /matches | Open the live simulated fixture. |
-| /match/demo | Review the live chase and commentary, make a sample prediction and ask a scripted question. |
+| /match/demo | Advance the offline T20 replay, inspect the pitch, commentary, scorecards and charts, and try the four fan panels. |
 | /predictions | Select or change a run range. The pick resets when leaving the page. |
 | /leaderboard | Inspect the sample rankings and fan comments. |
 | /ask | Choose a question to reveal a prewritten answer. |
