@@ -1,6 +1,6 @@
 ﻿import { preload } from 'react-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useMatch } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, CirclePlay, Menu, Sparkles, X } from 'lucide-react'
 import Stadium from './scene/Stadium'
 import Score from './Score'
@@ -8,6 +8,7 @@ import { Experience } from './Experience'
 import { LiveMatchProvider } from './live/LiveMatchProvider'
 
 const SecondaryPage = lazy(() => import('./SecondaryPage'))
+const Centre = lazy(() => import('./centre/Centre'))
 
 const navigation = [
   ['/', 'Home'], ['/matches', 'Live Matches'], ['/predictions', 'Predictions'],
@@ -96,12 +97,13 @@ function Site() {
     <a className="skip" href="#main">Skip to content</a>
     <Header key={pathname}/>
     <main id="main" tabIndex={-1} ref={main}>
+      <Suspense fallback={<div role="status" className="frame inner">Loading…</div>}>
       <Routes>
         <Route path="/" element={<Home/>}/>
-        <Route path="*" element={<Suspense fallback={<div role="status" className="frame inner">Loading…</div>}>
-          <SecondaryPage key={pathname}/>
-        </Suspense>}/>
+        <Route path="/match/demo" element={<Centre/>}/>
+        <Route path="*" element={<SecondaryPage key={pathname}/>}/>
       </Routes>
+      </Suspense>
     </main>
     <footer className="frame">
       <div className="flex flex-wrap justify-between items-center gap-7">
@@ -117,6 +119,12 @@ function Site() {
   </>
 }
 
+function MatchSource() {
+  // A replay must never subscribe to the separately running match simulator.
+  const replay = useMatch('/match/demo')
+  return replay ? <Site/> : <LiveMatchProvider><Site/></LiveMatchProvider>
+}
+
 export default function App() {
-  return <BrowserRouter><LiveMatchProvider><Site/></LiveMatchProvider></BrowserRouter>
+  return <BrowserRouter><MatchSource/></BrowserRouter>
 }

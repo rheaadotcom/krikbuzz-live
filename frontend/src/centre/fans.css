@@ -1,0 +1,69 @@
+.fan-panel {
+  display:grid;
+  grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);
+  border:var(--line);
+  border-radius:12px;
+  overflow:hidden;
+  background:var(--surface);
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+}
+.fan-panel>div {min-width:0;padding:clamp(18px,2.2vw,36px)}
+.fan-panel>div+div {background:var(--raised);border-left:var(--line)}
+.fan-panel .fan-kicker {
+  display:flex;align-items:center;gap:10px;
+  font:700 12px/1.4 var(--stat);letter-spacing:.1em;text-transform:uppercase;
+  color:var(--accent);margin:0 0 18px;
+}
+.fan-panel .fan-kicker svg {width:19px}
+.mc .fan-panel h2 {font:800 clamp(32px,3.4vw,60px)/1 var(--sport);text-wrap:balance}
+.mc .fan-panel h3 {font:800 24px/1.1 var(--sport);margin-bottom:16px}
+.fan-panel p {color:var(--muted);font-size:13px;line-height:1.55;margin-top:14px}
+.fan-panel button:disabled {cursor:default}
+.fan-panel .button:disabled {color:var(--muted);background:var(--raised)}
+.fan-panel .button {min-height:44px}
+.fan-panel .fan-link {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  width:100%;min-height:48px;padding-block:10px;
+  text-align:left;border-bottom:1px solid color-mix(in srgb,var(--muted) 25%,transparent);
+}
+.fan-link svg {color:var(--accent);flex:none}
+.fan-link:enabled:hover {color:var(--accent)}
+.fan-link:disabled {color:var(--muted)}
+.fan-buckets {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0 16px}
+.fan-buckets button {
+  display:flex;align-items:center;justify-content:center;gap:4px;
+  border:1px solid var(--control-border);border-radius:var(--radius);
+  font:700 clamp(18px,2vw,26px) var(--stat);min-height:62px;
+}
+.fan-buckets button:enabled:hover,.fan-buckets button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.fan-buckets button[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
+.fan-panel table {width:100%;font-size:14px;text-align:left}
+.fan-panel td,.fan-panel th {padding:12px 4px;border-bottom:var(--line)}
+.fan-panel thead th {font-size:11px;text-transform:uppercase;color:var(--muted)}
+.fan-panel tr[aria-current=true] {color:var(--accent);background:var(--raised);font-weight:700}
+.fan-panel td:last-child,.fan-panel th:last-child {text-align:right;font-weight:700}
+.fan-position {display:block;font:800 74px/1 var(--sport);color:var(--accent);margin-bottom:12px}
+.fan-panel form {display:flex;gap:8px;margin-top:16px}
+.fan-panel form .button {flex:0 0 46px;min-width:46px;padding:0}
+.fan-panel form .button svg {display:block;flex-shrink:0}
+.fan-panel input {
+  flex:1;min-width:0;padding:10px 12px;border:1px solid var(--control-border);
+  border-radius:var(--radius);background:var(--ink);font-size:16px;
+}
+.fan-panel .fan-alert {color:var(--error)}
+.fan-alert:empty {margin:0}
+.fan-log {max-height:300px;min-height:180px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+.fan-log>div {padding:12px 0;border-top:var(--line)}
+.fan-log b {display:block;margin-bottom:4px;color:var(--paper);font:700 15px var(--stat)}
+.fan-log small {display:flex;align-items:center;gap:4px;color:var(--accent);margin-top:8px}
+@media(max-width:800px) {
+  .fan-panel {grid-template-columns:minmax(0,1fr)}
+  .fan-panel>div+div {border-left:0;border-top:var(--line)}
+  .fan-log {min-height:100px}
+}
+@media(max-width:480px) {
+  .fan-panel table {font-size:13px}
+  .fan-panel th,.fan-panel td {padding:12px 2px}
+  .fan-panel thead th {font-size:10px}
+}

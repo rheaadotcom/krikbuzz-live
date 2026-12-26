@@ -1,0 +1,19 @@
+.kb-pitch {
+  background:var(--surface); border:var(--line); border-radius:12px;
+  min-width:0; overflow:hidden; container-type:inline-size;
+}
+.kb-pitch-bar,.kb-pitch-caption {display:flex;align-items:center;gap:8px;padding:0 16px}
+.kb-pitch .kb-pitch-bar h2 {font:800 22px/1 var(--sport);margin:0 auto 0 0}
+.kb-pitch-bar {min-height:54px;border-bottom:var(--line)}
+.kb-pitch .kb-pitch-bar button {display:grid;place-items:center;min-height:44px;min-width:44px;background:var(--raised);border-radius:var(--radius)}
+.kb-pitch .kb-pitch-bar button:hover {color:var(--accent)}
+.kb-pitch .kb-pitch-bar button:focus-visible {outline-offset:-3px}
+.kb-pitch-field {height:clamp(210px,52cqw,326px);background:#0b1511;position:relative;overflow:hidden}
+.kb-pitch-field::after {content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 54%,#080a0970 100%)}
+.kb-pitch-caption,.kb-pitch-bar span {font-size:12px;color:#b1bcb5}
+.kb-pitch-caption {border-top:var(--line);justify-content:space-between;min-height:40px}
+@container(max-width:355px) {
+  .kb-pitch-bar,.kb-pitch-caption {padding:0 9px;gap:4px}
+  .kb-pitch .kb-pitch-bar h2 {font-size:18px}
+  .kb-pitch-caption {font-size:11px}
+}
