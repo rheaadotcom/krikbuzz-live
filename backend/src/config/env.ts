@@ -30,7 +30,7 @@ function neonUrl(pooled: boolean) {
 const database = z.object({ DATABASE_URL: neonUrl(true), DIRECT_URL: neonUrl(false) })
 const schema = database.extend({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  SIMULATION_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2500),
+  SIMULATION_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(1800),
   SIMULATION_RESTART_MS: z.coerce.number().int().min(0).max(60000).default(15000),
   CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

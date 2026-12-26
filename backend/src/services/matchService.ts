@@ -32,7 +32,7 @@ export class MatchService {
   constructor(
     private readonly eventStore: EventStore,
     private readonly logger: Logger,
-    private readonly intervalMs = 2_500,
+    private readonly intervalMs = 1_800,
     private readonly restartDelayMs = 15_000,
     private readonly random: () => number = Math.random,
   ) {}
@@ -58,7 +58,7 @@ export class MatchService {
 
   async stop(): Promise<void> {
     this.running = false
-    if (this.interval) clearInterval(this.interval)
+    if (this.interval) clearTimeout(this.interval)
     if (this.restartTimer) clearTimeout(this.restartTimer)
     this.interval = undefined
     this.restartTimer = undefined
@@ -168,18 +168,25 @@ export class MatchService {
     return deliveryResult.delivery
   }
 
-  private scheduleNextBall(): void {
-    if (!this.running || this.interval) return
-    this.interval = setInterval(() => {
-      if (!this.running || this.advancing || this.state.status !== 'live') return
-      void this.advanceOnce(undefined, true).catch(error => {
+  private scheduleNextBall(delay = this.intervalMs): void {
+    if (!this.running || this.interval || this.state.status !== 'live') return
+    this.interval = setTimeout(async () => {
+      this.interval = undefined
+      if (!this.running || this.state.status !== 'live') return
+      const started = performance.now()
+      try {
+        // Wait for a manual delivery if one owns this tick. Never queue up missed balls.
+        await (this.advancing ?? this.advanceOnce(undefined, true))
+        this.scheduleNextBall(Math.max(0, this.intervalMs - (performance.now() - started)))
+      } catch (error) {
         this.logger.error(errorDetails(error), 'Delivery failed to commit. Retrying on the next tick.')
-      })
-    }, this.intervalMs)
+        this.scheduleNextBall()
+      }
+    }, delay)
   }
 
   private scheduleRestart(): void {
-    if (this.interval) clearInterval(this.interval)
+    if (this.interval) clearTimeout(this.interval)
     this.interval = undefined
     if (!this.running || this.restartTimer) return
     this.restartTimer = setTimeout(() => {

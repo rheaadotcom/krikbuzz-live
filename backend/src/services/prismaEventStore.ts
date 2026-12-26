@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '../generated/prisma/client.js'
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js'
 import type { BallDelivery, InningsState, MatchState } from '../types/match.js'
 import type { EventStore } from './eventStore.js'
 import { replayDeliveries } from './matchEngine.js'
@@ -98,37 +98,62 @@ export class PrismaEventStore implements EventStore {
   }
 
   async persistDelivery(match: MatchState, ball: BallDelivery) {
-    const data = matchData(match)
-    await this.db.$transaction(async tx => {
-      const runId = BigInt(match.runId)
-      // Compare-and-set prevents a stale simulator from overwriting committed play.
-      await tx.match.update({
-        where: { id: match.id, runId, revision: ball.sequence - 1, status: 'live' }, data,
-        select: { id: true },
-      })
-      const innings = match.innings[ball.innings - 1]
-      await recordInnings(tx, match, innings)
-      if (match.inningsNumber !== innings.number) await recordInnings(tx, match, match.innings.at(-1)!)
-      const { id, matchId, sequence, overNumber, ballNumber, kind, batterId, bowlerId,
-        batterRuns, extras, totalRuns, legal, wickets, occurredAt } = ball
-      await tx.ball.create({ select: { id: true }, data: {
-        id, matchId, runId, innings: ball.innings, sequence, overNumber, ballNumber,
-        kind, batterId, bowlerId, batterRuns, extras, totalRuns, legal, wickets,
-        scoreAfter: ball.scoreAfter, occurredAt: new Date(occurredAt), commentary: { create: { id, text: ball.commentary } },
-      } })
-      if (innings.completed || (legal && ballNumber === 6)) {
-        const picks = await tx.prediction.findMany({
-          where: { matchId, runId, innings: ball.innings, over: overNumber },
-          select: { id: true, bucket: true },
-        })
-        const actualRuns = match.deliveries.reduce((sum, d) =>
-          d.innings === ball.innings && d.overNumber === overNumber ? sum + d.totalRuns : sum, 0)
-        const bucket = actualRuns <= 5 ? 'LOW' : actualRuns <= 10 ? 'MID' : 'HIGH'
-        if (picks.length) await tx.predictionResult.createMany({
-          data: picks.map(pick => ({ predictionId: pick.id, actualRuns,
-            correct: pick.bucket === bucket, points: pick.bucket === bucket ? 10 : 0 })),
-        })
+    const runId = BigInt(match.runId)
+    const innings = match.innings[ball.innings - 1]
+    const frames = match.innings.slice(ball.innings - 1).map(frame => ({ number: frame.number, ...inningsData(frame) }))
+    // PostgreSQL executes this whole statement atomically. Every insert depends on
+    // the winning revision update. Ordinary deliveries cost a single round trip.
+    const append = Prisma.sql`
+      WITH advanced AS (
+        UPDATE "Match" SET revision = ${ball.sequence}, status = ${match.status},
+          snapshot = ${JSON.stringify(match)}::jsonb, "updatedAt" = now()
+        WHERE id = ${match.id} AND "runId" = ${runId}
+          AND revision = ${ball.sequence - 1} AND status = 'live'
+        RETURNING id, "runId"
+      ), frames AS (
+        INSERT INTO "Innings" ("matchId", "runId", number, "battingTeam", "bowlingTeam",
+          runs, wickets, "legalBalls", extras, completed, target, "updatedAt")
+        SELECT a.id, a."runId", f.*, now() FROM advanced a
+        CROSS JOIN jsonb_to_recordset(${JSON.stringify(frames)}::jsonb) AS f(
+          number int, "battingTeam" text, "bowlingTeam" text, runs int, wickets int,
+          "legalBalls" int, extras int, completed boolean, target int)
+        ON CONFLICT ("matchId", "runId", number) DO UPDATE SET
+          runs = excluded.runs, wickets = excluded.wickets, "legalBalls" = excluded."legalBalls",
+          extras = excluded.extras, completed = excluded.completed, "updatedAt" = now()
+      ), delivery AS (
+        INSERT INTO "Ball" (id, "matchId", "runId", innings, sequence, "overNumber", "ballNumber",
+          kind, "batterId", "bowlerId", "batterRuns", extras, "totalRuns", legal, wickets,
+          "scoreAfter", "occurredAt", "updatedAt")
+        SELECT ${ball.id}, a.id, a."runId", ${ball.innings}, ${ball.sequence}, ${ball.overNumber},
+          ${ball.ballNumber}, ${ball.kind}, ${ball.batterId}, ${ball.bowlerId}, ${ball.batterRuns},
+          ${ball.extras}, ${ball.totalRuns}, ${ball.legal}, ${ball.wickets},
+          ${JSON.stringify(ball.scoreAfter)}::jsonb, ${new Date(ball.occurredAt)}, now()
+        FROM advanced a RETURNING id
+      )
+      INSERT INTO "Commentary" (id, "ballId", text, "updatedAt")
+      SELECT id, id, ${ball.commentary}, now() FROM delivery
+    `
+    const write = async (tx: Prisma.TransactionClient) => {
+      if (await tx.$executeRaw(append) !== 1) {
+        throw Object.assign(new Error('Stale match revision'), { code: 'P2025' })
       }
+    }
+    if (!innings.completed && !(ball.legal && ball.ballNumber === 6)) return write(this.db)
+
+    // A second statement after the row lock sees any prediction that committed
+    // while the UPDATE waited for a concurrent fan request (READ COMMITTED).
+    const runs = match.deliveries.reduce((sum, d) =>
+      d.innings === ball.innings && d.overNumber === ball.overNumber ? sum + d.totalRuns : sum, 0)
+    const bucket = runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+'
+    await this.db.$transaction(async tx => {
+      await write(tx)
+      await tx.$executeRaw`
+        INSERT INTO "PredictionResult" ("predictionId", "actualRuns", correct, points, "updatedAt")
+        SELECT id, ${runs}, bucket::text = ${bucket},
+          CASE WHEN bucket::text = ${bucket} THEN 10 ELSE 0 END, now()
+        FROM "Prediction" WHERE "matchId" = ${match.id} AND "runId" = ${runId}
+          AND innings = ${ball.innings} AND "over" = ${ball.overNumber}
+      `
     })
   }
 }

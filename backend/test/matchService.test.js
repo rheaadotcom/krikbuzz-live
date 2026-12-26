@@ -51,3 +51,54 @@ test('completed demo automatically restarts with a new run ID', async t => {
   assert.ok(service.getMatch('demo').runId > firstRunId)
   service.stop()
 })
+
+test('a manual advance cannot overlap a tick, and a failed tick retries without skipping a sequence', { timeout: 5000 }, async t => {
+  const store = new MemoryEventStore()
+  const persist = store.persistDelivery.bind(store)
+  let attempts = 0
+  let entered, release
+  const writing = new Promise(resolve => { entered = resolve })
+  const resume = new Promise(resolve => { release = resolve })
+  store.persistDelivery = async (match, ball) => {
+    attempts++
+    if (attempts === 1) throw Object.assign(new Error('interrupted'), { code: 'P1017' })
+    entered()
+    await resume
+    await persist(match, ball)
+  }
+  const game = new MatchService(store, createLogger('silent'), 5, 50, () => 0)
+  await game.initialize()
+  t.after(() => { release(); return game.stop() })
+  const events = []
+  const published = new Promise(resolve => game.subscribe(event => { events.push(event); resolve() }))
+  game.start()
+  game.start()
+  await writing
+  await delay(25)
+  assert.equal(attempts, 2)
+  assert.equal(await game.advance('six'), null)
+  assert.equal(events.length, 0)
+  release()
+  await published
+  await game.stop()
+  assert.deepEqual(events.map(event => event.delivery.sequence), [1])
+  assert.equal(store.deliveries[0].kind, 'dot')
+})
+
+test('lost acknowledgement recovers the committed score before accepting another delivery', async () => {
+  const store = new MemoryEventStore()
+  const persist = store.persistDelivery.bind(store)
+  const service = new MatchService(store, createLogger('silent'))
+  await service.initialize()
+  store.persistDelivery = async (match, ball) => {
+    await persist(match, ball)
+    throw Object.assign(new Error('lost response'), { code: 'P1017' })
+  }
+  await assert.rejects(service.advance('four'), /lost response/)
+  assert.equal(service.getMatch('demo').revision, 0)
+  store.persistDelivery = persist
+  assert.equal(await service.advance('six'), null)
+  assert.equal(service.getMatch('demo').innings[0].runs, 4)
+  assert.equal((await service.advance('dot')).sequence, 2)
+  assert.deepEqual(store.deliveries.map(d => d.kind), ['four', 'dot'])
+})

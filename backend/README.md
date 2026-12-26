@@ -1,4 +1,4 @@
-# Krikbuzz Live API
+q# Krikbuzz Live API
 
 The API uses Neon PostgreSQL through Prisma 7 and the PostgreSQL driver adapter. The existing web app still offers its standalone Phase 2 replay at `/match/demo`. The live preview on the home and matches pages subscribes to the backend simulator.
 

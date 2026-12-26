@@ -53,20 +53,21 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   await other.initialize()
   const events = []
   first.subscribe(event => events.push(event.type))
-  // Reject the last insert after the snapshot, innings and ball have been written.
-  await engine.exec('ALTER TABLE "Commentary" ADD CONSTRAINT fail_write CHECK (false)')
-  await assert.rejects(first.advance('six'))
-  assert.equal(events.length, 0)
-  assert.equal((await db.match.findUniqueOrThrow({ where: { id: 'demo' } })).revision, 0)
-  assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 0)
-  await engine.exec('ALTER TABLE "Commentary" DROP CONSTRAINT fail_write')
-
   const contenders = await Promise.all([first.advance('wide'), other.advance('wide')])
   assert.equal(contenders.filter(Boolean).length, 1)
   assert.deepEqual(first.getMatch('demo'), other.getMatch('demo'))
   assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 1)
   assert.equal(await db.player.count({ where: { matchId: 'demo' } }), 22)
-  for (let i = 0; i < 10; i++) await first.advance('wicket')
+  for (let i = 0; i < 5; i++) await first.advance('wicket')
+  // Fail the final insert on an over boundary and check every write rolls back.
+  await engine.exec('ALTER TABLE "Commentary" ADD CONSTRAINT fail_write CHECK (false) NOT VALID')
+  const published = events.length
+  await assert.rejects(first.advance('six'))
+  assert.equal(events.length, published)
+  assert.equal((await db.match.findUniqueOrThrow({ where: { id: 'demo' } })).revision, 6)
+  assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 6)
+  await engine.exec('ALTER TABLE "Commentary" DROP CONSTRAINT fail_write')
+  for (let i = 0; i < 5; i++) await first.advance('wicket')
   await first.advance('double')
   const final = first.getMatch('demo')
   assert.equal(final.status, 'complete')
@@ -99,4 +100,20 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   assert.deepEqual(data.at(-1), next)
   assert.equal((await (await fetch(url + 0)).json()).data.length, 13)
   assert.deepEqual((await (await fetch(url + 13)).json()).data, [])
+
+  const fan = await db.user.create({ data: {
+    name: 'Test', email: 'pick@example.invalid', passwordHash: 'x'.repeat(60),
+  } })
+  const pick = await db.prediction.create({ data: {
+    userId: fan.id, matchId: 'demo', runId: BigInt(next.runId), innings: 1, over: 1, bucket: 'MID',
+  } })
+  for (const kind of ['wide', 'single', 'dot', 'dot', 'dot', 'dot']) await resumed.advance(kind)
+  const [result] = await db.predictionResult.findMany({ where: { predictionId: pick.id } })
+  assert.equal(result.actualRuns, 8)
+  assert.equal(result.correct, true)
+  assert.equal(result.points, 10)
+  assert.equal(await db.predictionResult.count(), 1)
+  assert.deepEqual(await store.initialize(final), resumed.getMatch('demo'))
+  const later = await store.history('demo', final.revision)
+  assert.deepEqual(replayDeliveries(next.runId, later, final.revision), resumed.getMatch('demo'))
 })

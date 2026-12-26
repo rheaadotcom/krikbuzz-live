@@ -5,11 +5,9 @@ import { MatchService } from '../dist/services/matchService.js'
 import { createDemoMatch, applyDelivery } from '../dist/services/matchEngine.js'
 import { createLogger } from '../dist/utils/logger.js'
 
-test('repeated initialization preserves play and an over settles once including extras', async () => {
+test('repeated initialization creates a complete roster once without interactive transactions', async () => {
   let saved
-  const results = []
-  const balls = []
-  const tx = {
+  const store = new PrismaEventStore({
     match: {
       findUnique: () => saved,
       create: ({ data }) => {
@@ -22,30 +20,10 @@ test('repeated initialization preserves play and an over settles once including 
         assert.equal(data.innings.create.runId, data.runId)
         saved = data
       },
-      update: ({ where, data }) => {
-        assert.equal(where.revision, saved.revision)
-        saved = data
-      },
     },
-    innings: { upsert() {} },
-    ball: { create: ({ data }) => balls.push(data) },
-    prediction: { findMany: () => [{ id: 'p1', bucket: 'MID' }] },
-    predictionResult: { createMany: ({ data }) => results.push(...data) },
-  }
-  let transactions = 0
-  const store = new PrismaEventStore({
-    match: tx.match,
-    $transaction: fn => { transactions++; return fn(tx) },
   })
   const game = await store.initialize(createDemoMatch())
-  for (const kind of ['four', 'single', 'wide', 'dot', 'dot', 'dot', 'dot']) {
-    await store.persistDelivery(game, applyDelivery(game, kind).delivery)
-  }
-  assert.equal(balls.length, 7)
-  assert.equal(balls[6].commentary.create.text, game.commentary[6].text)
-  assert.deepEqual(results, [{ predictionId: 'p1', correct: true, actualRuns: 6, points: 10 }])
   assert.deepEqual(await store.initialize(createDemoMatch()), game)
-  assert.equal(transactions, balls.length, 'only deliveries need interactive transactions')
 })
 
 test('a concurrent initializer reuses the committed snapshot and propagates unrelated failures', async () => {
