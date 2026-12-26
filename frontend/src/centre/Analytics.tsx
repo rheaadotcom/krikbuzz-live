@@ -1,17 +1,8 @@
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { first, type Delivery } from './fixture'
+import { summarizeOvers } from '../live/match'
+import type { LiveMatch, TeamCode } from '../live/types'
 
-function summarize(deliveries: Delivery[]) {
-  let total = 0
-  return Array.from({length: Math.ceil(deliveries.length / 6)}, (_, i) => {
-    const balls = deliveries.slice(i * 6, i * 6 + 6)
-    const runs = balls.reduce((sum, ball) => sum + ball.runs, 0)
-    total += runs
-    return { runs, total, rate: Number((total * 6 / (i * 6 + balls.length)).toFixed(2)) }
-  })
-}
-
-type Point = {label: string, IND?: number, AUS: number}
+type Point = {label: string, IND?: number, AUS?: number}
 const teams = {IND: 'var(--accent)', AUS: '#ffc952'}
 
 function Chart({ title, data, bar = false }: { title: string, data: Point[], bar?: boolean }) {
@@ -27,7 +18,7 @@ function Chart({ title, data, bar = false }: { title: string, data: Point[], bar
           <Tooltip contentStyle={{background:'var(--ink)',borderColor:'var(--border)'}} cursor={{fill:'var(--raised)'}}/>
           {Object.entries(teams).map(([team, colour]) => bar ?
             <Bar key={team} dataKey={team} fill={colour} isAnimationActive={false}/> :
-            <Line key={team} dataKey={team} stroke={colour} dot={false} strokeWidth={2} isAnimationActive={false}/>)}
+            <Line key={team} dataKey={team} stroke={colour} dot={{ r: 2 }} strokeWidth={2} isAnimationActive={false}/>)}
         </Plot>
       </ResponsiveContainer>
     </div>
@@ -35,25 +26,34 @@ function Chart({ title, data, bar = false }: { title: string, data: Point[], bar
       <table><caption className="sr-only">{title}</caption>
         <thead><tr><th>Interval</th><th>IND</th><th>AUS</th></tr></thead>
         <tbody>{data.map(row => <tr key={row.label}><th scope="row">{row.label}</th>
-          <td>{row.IND ?? '—'}</td><td>{row.AUS}</td></tr>)}</tbody>
+          <td>{row.IND ?? '—'}</td><td>{row.AUS ?? '—'}</td></tr>)}</tbody>
       </table>
     </details>
   </section>
 }
 
-export default function Analytics({ deliveries }: { deliveries: Delivery[] }) {
-  const aus = summarize(first)
-  const ind = summarize(deliveries)
+export default function Analytics({ match }: { match: LiveMatch }) {
+  if (!match.deliveries.length) return <p role="status">Charts will appear after the first delivery.</p>
+  const balls = (team: TeamCode) => {
+    const frame = match.innings.find(inn => inn.battingTeam === team)
+    return match.deliveries.filter(ball => ball.innings === frame?.number)
+  }
+  const india = balls('IND')
+  const australia = balls('AUS')
+  const aus = summarizeOvers(australia)
+  const ind = summarizeOvers(india)
   function byOver(metric: 'runs' | 'total' | 'rate') {
-    return aus.map((row, i) => ({label: String(i + 1), IND: ind[i]?.[metric], AUS: row[metric]}))
+    return Array.from({length: Math.max(ind.length, aus.length)}, (_, i) =>
+      ({label: String(i + 1), IND: ind[i]?.[metric], AUS: aus[i]?.[metric]}))
   }
   const boundaries = [4, 6].map(runs => ({
     label: runs === 4 ? 'Fours' : 'Sixes',
-    IND: deliveries.filter(ball => ball.runs === runs).length,
-    AUS: first.filter(ball => ball.runs === runs).length,
+    IND: india.length ? india.filter(ball => ball.batterRuns === runs).length : undefined,
+    AUS: australia.length ? australia.filter(ball => ball.batterRuns === runs).length : undefined,
   }))
   const phases = [[1, 6], [7, 15], [16, 20]].map(([start, end]) => {
-    const sum = (overs: typeof ind) => overs.slice(start - 1, end).reduce((total, row) => total + row.runs, 0)
+    const sum = (overs: typeof ind) => overs.length < start ? undefined
+      : overs.slice(start - 1, end).reduce((total, row) => total + row.runs, 0)
     return {label: start + '–' + end, IND: sum(ind), AUS: sum(aus)}
   })
   return <>

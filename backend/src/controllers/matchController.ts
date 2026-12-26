@@ -45,21 +45,19 @@ export function getScorecard(matches: MatchService): RequestHandler {
 }
 
 export function getBalls(matches: MatchService): RequestHandler {
-  return (request, response) => {
+  return (request, response, next) => {
     const id = readMatchId(request.params.id, response)
     if (!id) return
-    const balls = matches.getBalls(id)
-    if (!balls) {
-      sendError(response, 404, 'MATCH_NOT_FOUND', 'No match exists with that ID.')
-      return
-    }
     const cursor = z.string().regex(/^\d+$/).transform(Number).refine(Number.isSafeInteger)
       .safeParse(request.query.since ?? '0')
     if (!cursor.success) {
       sendError(response, 400, 'INVALID_CURSOR', 'since must be a non-negative integer.')
       return
     }
-    sendData(response, balls.filter(ball => ball.sequence > cursor.data))
+    void matches.history(id, cursor.data).then(balls => {
+      if (!balls) return sendError(response, 404, 'MATCH_NOT_FOUND', 'No match exists with that ID.')
+      sendData(response, balls)
+    }).catch(next)
   }
 }
 

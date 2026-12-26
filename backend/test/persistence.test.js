@@ -12,19 +12,31 @@ test('repeated initialization preserves play and an over settles once including 
   const tx = {
     match: {
       findUnique: () => saved,
-      create: ({ data }) => { saved = data },
+      create: ({ data }) => {
+        assert.equal(saved, undefined, 'existing matches must never be recreated')
+        assert.equal(data.id, 'demo')
+        const players = data.players.createMany.data
+        assert.equal(new Set(players.map(p => p.id)).size, 22)
+        assert.equal(players.length, 22)
+        assert.equal(data.innings.create.number, 1)
+        assert.equal(data.innings.create.runId, data.runId)
+        saved = data
+      },
       update: ({ where, data }) => {
         assert.equal(where.revision, saved.revision)
         saved = data
       },
     },
     innings: { upsert() {} },
-    player: { createMany: ({ data }) => assert.equal(data.length, 22) },
     ball: { create: ({ data }) => balls.push(data) },
     prediction: { findMany: () => [{ id: 'p1', bucket: 'MID' }] },
     predictionResult: { createMany: ({ data }) => results.push(...data) },
   }
-  const store = new PrismaEventStore({ $transaction: fn => fn(tx) })
+  let transactions = 0
+  const store = new PrismaEventStore({
+    match: tx.match,
+    $transaction: fn => { transactions++; return fn(tx) },
+  })
   const game = await store.initialize(createDemoMatch())
   for (const kind of ['four', 'single', 'wide', 'dot', 'dot', 'dot', 'dot']) {
     await store.persistDelivery(game, applyDelivery(game, kind).delivery)
@@ -33,6 +45,24 @@ test('repeated initialization preserves play and an over settles once including 
   assert.equal(balls[6].commentary.create.text, game.commentary[6].text)
   assert.deepEqual(results, [{ predictionId: 'p1', correct: true, actualRuns: 6, points: 10 }])
   assert.deepEqual(await store.initialize(createDemoMatch()), game)
+  assert.equal(transactions, balls.length, 'only deliveries need interactive transactions')
+})
+
+test('a concurrent initializer reuses the committed snapshot and propagates unrelated failures', async () => {
+  const winner = createDemoMatch(1)
+  let saved = null
+  const conflict = Object.assign(new Error(), { code: 'P2002' })
+  const match = {
+    findUnique: () => saved,
+    create: () => { saved = { snapshot: winner }; throw conflict },
+  }
+  const store = new PrismaEventStore({ match })
+  assert.deepEqual(await store.initialize(createDemoMatch(2)), winner)
+  saved = null
+  match.create = () => { throw conflict }
+  await assert.rejects(store.initialize(createDemoMatch()), conflict)
+  match.create = () => { throw new Error('failed write') }
+  await assert.rejects(store.initialize(createDemoMatch()), /failed write/)
 })
 
 test('failed writes do not update scores, consume sequence numbers or publish', async () => {

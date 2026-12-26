@@ -1,4 +1,4 @@
-import type { Delivery } from './fixture'
+import type { BallDelivery } from '../live/types'
 
 export const markers = [
   [-3, 11], [3, -10], [0, -15], [0, 17], [12, 19], [27, -9], [-23, 11],
@@ -68,7 +68,13 @@ export function drawOval() {
 
 export type Point = [number, number, number]
 
-export function shot({ sequence, runs, wicket }: Delivery) {
+export function shot({ sequence, batterRuns: runs, kind }: BallDelivery) {
+  const wicket = kind === 'wicket'
+  if (kind === 'wide' || kind === 'no-ball') {
+    const line = kind === 'wide' ? 3.6 : .35
+    const points: Point[] = [[0, 2.5, -14], [line * .75, .25, 4], [line, 1.6, 10], [line, 1.75, 16]]
+    return { points, color: '#72c6ff', highlight: false }
+  }
   const angle = Math.sin(sequence * 1.7) * 1.15
   const distance = wicket ? 0 : runs === 0 ? 9 : runs >= 4 ? 64 : 22 + runs * 9
   const x = distance * Math.cos(angle) * (sequence % 2 ? -1 : 1)
@@ -77,7 +83,7 @@ export function shot({ sequence, runs, wicket }: Delivery) {
   if (wicket) points.push([0, .8, 11])
   else for (let i = 1; i <= 40; i++) {
     const t = i / 40
-    const height = runs === 6 ? 21 : runs === 0 ? 2 : 9
+    const height = runs === 6 ? 21 : runs === 4 ? 1 : runs === 0 ? .5 : 2.5
     points.push([x*t, 1.6 - t + 4*height*t*(1-t), 10 + (z-10)*t])
   }
   const color = wicket ? '#ff4545' : runs >= 4 ? '#c5f82a' : '#fff392'

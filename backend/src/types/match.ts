@@ -48,6 +48,15 @@ export interface InningsState {
   legalBalls: number
   target: number | null
   completed: boolean
+  freeHit: boolean
+  fallOfWickets: Array<{
+    sequence: number
+    batterId: string
+    batterName: string
+    wicket: number
+    runs: number
+    legalBalls: number
+  }>
   extras: {
     total: number
     wides: number
@@ -66,6 +75,8 @@ export interface BallDelivery {
   runId: number
   innings: number
   sequence: number
+  seq: number
+  scoreAfter: { runs: number; wickets: number; legalBalls: number }
   overNumber: number
   ballNumber: number
   batterId: string
@@ -108,6 +119,8 @@ export interface MatchState {
   summary: string
   currentRunRate: string
   requiredRunRate: string | null
+  remainingRuns: number | null
+  remainingBalls: number
   target: number | null
 }
 

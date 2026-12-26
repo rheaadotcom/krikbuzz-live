@@ -1,5 +1,12 @@
 import { demo } from '../demo'
-import type { BallDelivery, CommentaryEntry, InningsState, LiveMatch, TeamCode } from './types'
+import type * as Live from './types'
+import type { CommentaryEntry, TeamCode } from './types'
+
+// Historical Phase 2 fixture only. The connected UI never substitutes a scripted score.
+type BallDelivery = Omit<Live.BallDelivery, 'seq' | 'scoreAfter'>
+type InningsState = Omit<Live.InningsState, 'fallOfWickets' | 'freeHit'>
+type LiveMatch = Omit<Live.LiveMatch, 'innings' | 'deliveries' | 'remainingRuns' | 'remainingBalls'>
+  & { innings: InningsState[]; deliveries: BallDelivery[] }
 
 const teams: LiveMatch['teams'] = [
   { code: 'IND', name: 'India' },
@@ -101,6 +108,7 @@ export function createOfflineDemo(): LiveMatch {
   const commentary: CommentaryEntry[] = deliveries.map(delivery => ({
     id: delivery.id,
     matchId: delivery.matchId,
+    runId: delivery.runId,
     innings: delivery.innings,
     sequence: delivery.sequence,
     kind: delivery.kind,

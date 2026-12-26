@@ -26,9 +26,10 @@ article small {display:block;margin-top:10px}
 .prediction {background:var(--surface);box-shadow:var(--shadow);border-left:4px solid var(--accent)}
 .options {display:grid;margin:24px 0}
 .options button {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 0;min-height:var(--control);font-size:15px;font-weight:600;text-align:left}
-.prediction .options {grid-template-columns:repeat(4,1fr);gap:8px}
+.prediction .options {grid-template-columns:repeat(3,1fr);gap:8px}
 .prediction button {justify-content:center;background:var(--raised);border:1px solid var(--control-border);border-radius:var(--radius);font:700 clamp(18px,1.6vw,28px) var(--stat);min-height:68px}
-.prediction button:hover {border-color:var(--accent)}
+.prediction button:enabled:hover {border-color:var(--accent)}
+.prediction button:disabled {cursor:default;color:var(--muted)}
 .assistant button {border-bottom:var(--line)}
 .assistant .options button[aria-pressed=true] {background:none;color:var(--accent);border-color:currentColor}
 .assistant .answer {min-height:5em}

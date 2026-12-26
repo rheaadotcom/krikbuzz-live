@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import type { Logger } from 'pino'
 import { sendError } from '../utils/apiResponse.js'
+import { errorDetails } from '../utils/errors.js'
 
 export class AppError extends Error {
   constructor(
@@ -32,7 +33,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
         return
       }
     }
-    logger.error({ errorType: error instanceof Error ? error.name : 'unknown', method: request.method, path: request.path }, 'Unhandled request error')
+    logger.error({ ...errorDetails(error), method: request.method, path: request.path }, 'Unhandled request error')
     sendError(response, 500, 'INTERNAL_ERROR', 'An unexpected error occurred.')
   }
 }

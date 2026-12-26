@@ -1,82 +1,110 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createMatchClient } from './contract'
-import { createOfflineDemo } from './fallback'
 import { LiveMatchContext } from './LiveMatchContext'
-import type {
-  ApiResponse,
-  ConnectionState,
-  LiveMatch,
-} from './types'
+import { latestSnapshot } from './match'
+import type { ConnectionState, LiveMatch } from './types'
 
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
-const socketUrl = import.meta.env.VITE_SOCKET_URL || apiBaseUrl || undefined
-
-function isNewer(candidate: LiveMatch, current: LiveMatch): boolean {
-  return candidate.runId > current.runId
-    || (candidate.runId === current.runId && candidate.revision >= current.revision)
-}
+const apiOrigin = import.meta.env.VITE_API_BASE_URL || window.location.origin
+const socketOrigin = import.meta.env.VITE_SOCKET_URL || apiOrigin
 
 export function LiveMatchProvider({ children, matchId = 'demo' }: {
   children: ReactNode
   matchId?: string
 }) {
-  const [match, setMatch] = useState<LiveMatch>(() => createOfflineDemo())
+  const [match, setMatch] = useState<LiveMatch | null>(null)
   const [connection, setConnection] = useState<ConnectionState>('connecting')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
+    const { signal } = controller
+    let current: LiveMatch | null = null
     let socket: WebSocket | undefined
     let retry: number | undefined
-    let since = 0
+    let watchdog: number | undefined
     let delay = 1000
-    const acceptSnapshot = (snapshot: LiveMatch) => {
-      since = Math.max(since, snapshot.revision)
-      setMatch(current => isNewer(snapshot, current) ? snapshot : current)
+
+    function accept(snapshot: LiveMatch) {
+      current = latestSnapshot(current, snapshot, matchId)
+      setMatch(current)
     }
-    void fetch(`${apiBaseUrl}/api/matches/${encodeURIComponent(matchId)}`, {
-      signal: controller.signal,
-    }).then(async response => {
-      if (!response.ok) throw new Error(`Match API returned ${response.status}`)
-      return await response.json() as ApiResponse<LiveMatch>
-    }).then(({ data }) => acceptSnapshot(data)).catch(reason => {
-      if (controller.signal.aborted) return
-      const message = reason instanceof Error ? reason.message : 'Match API request failed'
-      console.warn('Using the offline demo match because the live API is unavailable.', message)
-      setError(message)
-      setConnection(current => current === 'connected' ? current : 'offline')
-    })
+
+    void createMatchClient(apiOrigin).match(matchId).snapshot(signal)
+      .then(({ data }) => { if (!signal.aborted) accept(data) })
+      .catch(() => {
+        if (signal.aborted || current) return
+        setError('Waiting for the simulator')
+        setConnection('offline')
+      })
+
+    function reconnect() {
+      window.clearTimeout(watchdog)
+      window.clearTimeout(retry)
+      setConnection(!navigator.onLine || delay >= 4000 ? 'offline' : 'reconnecting')
+      setError('Match connection interrupted')
+      if (!navigator.onLine) return
+      retry = window.setTimeout(connect, delay)
+      delay = Math.min(delay * 2, 15000)
+    }
 
     function connect() {
-      const stream = createMatchClient(socketUrl || window.location.origin).match(matchId).connect(since)
+      if (signal.aborted) return
+      window.clearTimeout(retry)
+      if (!navigator.onLine) return reconnect()
+      let stream: WebSocket
+      try {
+        stream = createMatchClient(socketOrigin).match(matchId).connect(current?.revision ?? 0)
+      } catch {
+        reconnect()
+        return
+      }
       socket = stream
+      // A broken connection may stop delivering updates without dispatching close.
+      function armWatchdog() {
+        window.clearTimeout(watchdog)
+        watchdog = window.setTimeout(() => stream.close(), 30000)
+      }
+      armWatchdog()
       stream.onmessage = event => {
-        if (controller.signal.aborted) return
+        if (signal.aborted || stream !== socket) return
         try {
           const { type, data } = JSON.parse(event.data)
           if (['match:snapshot', 'score:update', 'innings:complete', 'match:complete'].includes(type)) {
-            acceptSnapshot(data)
+            // The server sends an authoritative current-run snapshot on every commit.
+            // Replayed ball:update messages are already included in that snapshot.
+            accept(data)
             setConnection('connected')
             setError(null)
             delay = 1000
+            armWatchdog()
           }
         } catch {
           stream.close()
         }
       }
       stream.onclose = () => {
-        if (controller.signal.aborted) return
-        setConnection(delay >= 4000 ? 'offline' : 'reconnecting')
-        setError('Match connection interrupted')
-        retry = window.setTimeout(connect, delay)
-        delay = Math.min(delay * 2, 15000)
+        if (!signal.aborted && stream === socket) reconnect()
       }
     }
-    const start = window.setTimeout(connect, 0)
+    function offline() {
+      socket?.close()
+      socket = undefined
+      reconnect()
+    }
+    function online() {
+      setConnection('reconnecting')
+      socket?.close()
+      connect()
+    }
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
+    retry = window.setTimeout(connect, 0)
     return () => {
       controller.abort()
-      window.clearTimeout(start)
       window.clearTimeout(retry)
+      window.clearTimeout(watchdog)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
       socket?.close()
     }
   }, [matchId])

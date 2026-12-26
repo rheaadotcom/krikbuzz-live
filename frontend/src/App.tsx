@@ -1,6 +1,6 @@
 ﻿import { preload } from 'react-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useMatch } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, CirclePlay, Menu, Sparkles, X } from 'lucide-react'
 import Stadium from './scene/Stadium'
 import Score from './Score'
@@ -119,12 +119,6 @@ function Site() {
   </>
 }
 
-function MatchSource() {
-  // A replay must never subscribe to the separately running match simulator.
-  const replay = useMatch('/match/demo')
-  return replay ? <Site/> : <LiveMatchProvider><Site/></LiveMatchProvider>
-}
-
 export default function App() {
-  return <BrowserRouter><MatchSource/></BrowserRouter>
+  return <BrowserRouter><LiveMatchProvider><Site/></LiveMatchProvider></BrowserRouter>
 }

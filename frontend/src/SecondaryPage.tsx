@@ -15,7 +15,7 @@ function Account({ signup = false }: { signup?: boolean }) {
 }
 
 const pages = [
-  { path: '/matches', title: 'Live Matches', body: <><p>Live fixtures are coming in a later phase. Explore the simulated India vs Australia match.</p><Score/></> },
+  { path: '/matches', title: 'Live Matches', body: <><p>Follow the live India vs Australia T20 demo, updated ball by ball.</p><Score/></> },
   { path: '/match/demo', title: 'India vs Australia', body: <><Score detail/><div className="samples"><Prediction/><Assistant/></div></> },
   { path: '/predictions', title: 'Predictions', body: <Prediction/> },
   { path: '/ask', title: 'Ask AI', body: <Assistant/> },

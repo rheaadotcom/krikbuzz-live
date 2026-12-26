@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { ChevronRight, RotateCcw, Unplug } from 'lucide-react'
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react'
+import { Radio, RefreshCw, Unplug } from 'lucide-react'
 import { AustraliaFlag, IndiaFlag } from '../Flags'
-import { chase, first, score, target, type Delivery } from './fixture'
+import { connectionLabel, currentBalls, deliveryLabel, overs } from '../live/match'
+import { useLiveMatch } from '../live/useLiveMatch'
+import type { LiveMatch } from '../live/types'
 import Pitch from './Pitch'
 import Fans from './Fans'
 import Scorecard from './Scorecard'
@@ -10,116 +12,120 @@ import './centre.css'
 const Analytics = lazy(() => import('./Analytics'))
 const tabs = ['Overview', 'Scorecard', 'Analytics', 'Predictions', 'Leaderboard', 'Fan chat', 'Ask the Match'] as const
 type Section = typeof tabs[number]
-const australia = score(first)
+const timeIST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', timeStyle: 'medium' })
 
-function result(ball: Delivery) {
-  return ball.wicket ? 'W' : ball.runs
-}
-
-function Scoreboard({ deliveries }: { deliveries: Delivery[] }) {
-  const india = score(deliveries)
-  const needed = target - india.runs
-  const left = chase.length - deliveries.length
-  const bowler = india.bowling.find(row => row.name === india.bowler)
-  const batters = left ? [india.striker, india.nonStriker] :
-    india.batting.filter(player => player.dismissal === 'Not out').map(player => player.name)
+function Scoreboard({ match }: { match: LiveMatch }) {
+  const active = match.innings.at(-1)!
+  const team = match.teams.find(team => team.code === active.battingTeam)!
+  const bowler = active.bowling.find(row => row.playerId === active.currentBowlerId)
+  const recent = currentBalls(match).slice(-6)
+  const complete = match.status === 'complete'
   return <>
-    <section className="mc-score" aria-label="Live demo score">
+    <section className="mc-score" aria-label="Simulated T20 score">
       <div className="mc-teams">
-        <div><span className="team"><IndiaFlag/>IND</span><strong>{india.runs}/{india.wickets}</strong><small>{india.overs} ov</small></div>
-        <span>VS</span>
-        <div><span className="team"><AustraliaFlag/>AUS</span><strong>{australia.runs}/{australia.wickets}</strong><small>{australia.overs} ov</small></div>
+        {match.teams.map(({ code }, index) => {
+          const frame = match.innings.find(inn => inn.battingTeam === code)
+          return <Fragment key={code}>
+            {index === 1 && <span>VS</span>}
+            <div data-active={active.battingTeam === code}>
+              <span className="team">{code === 'IND' ? <IndiaFlag/> : <AustraliaFlag/>}{code}</span>
+              <strong>{frame ? `${frame.runs}/${frame.wickets}` : '—'}</strong>
+              <small>{frame ? overs(frame.legalBalls) + ' ov' : 'Yet to bat'}</small>
+            </div>
+          </Fragment>
+        })}
       </div>
       <div className="mc-chase">
-        <p role="status">{needed <= 0 ? 'India win' : left ? <>India need <b>{needed}</b> from <b>{left}</b> {left === 1 ? 'ball' : 'balls'}</> :
-          needed === 1 ? 'Match tied' : 'Australia win'}</p>
-        <div>Target <b>{target}</b> <abbr title="Current run rate">CRR</abbr> <b>{india.rate.toFixed(2)}</b>
-          <abbr title="Required run rate">RRR</abbr> <b>{left && needed > 0 ? (needed * 6 / left).toFixed(2) : '—'}</b></div>
+        <p role="status">{complete ? match.result : match.remainingRuns === null
+          ? <>{team.name} batting · <b>{match.remainingBalls}</b> balls left</>
+          : <>{team.name} need <b>{match.remainingRuns}</b> from <b>{match.remainingBalls}</b> {match.remainingBalls === 1 ? 'ball' : 'balls'}</>}</p>
+        <div>{active.freeHit && !complete && <em>Free hit · </em>}{match.target !== null && <>Target <b>{match.target}</b></>}
+          <abbr title="Current run rate">CRR</abbr> <b>{match.currentRunRate}</b>
+          <abbr title="Required run rate">RRR</abbr> <b>{match.requiredRunRate ?? '—'}</b></div>
       </div>
       <div className="mc-recent"><span className="metric">Last 6 balls</span>
-        <ol className="balls flex">{deliveries.slice(-6).map(ball =>
-          <li key={ball.sequence} data-ball={result(ball)}>{result(ball)}</li>)}</ol>
+        {recent.length ? <ol className="balls flex">{recent.map(ball =>
+          <li key={ball.id} data-ball={deliveryLabel(ball)}>{deliveryLabel(ball)}</li>)}</ol> : 'Awaiting first ball'}
       </div>
     </section>
     <details open className="mc-players">
-      <summary>{left ? 'At the crease' : 'Final pair'}</summary>
+      <summary>{complete ? 'Final figures' : 'At the crease'}</summary>
       <div>
-        {batters.map((name, index) => {
-          const player = india.batting.find(row => row.name === name)
-          return <p key={index}>{name || '—'}{!index && left > 0 && <em aria-label="On strike"> *</em>}
-            <b>{player?.runs ?? 0}</b> ({player?.balls ?? 0})</p>
+        {[active.strikerId, active.nonStrikerId].map(id => {
+          const player = active.batting.find(row => row.playerId === id)
+          return player && <p key={player.playerId}>{player.playerName}
+            {id === active.strikerId && !complete && <em aria-label="On strike"> *</em>}
+            <b>{player.runs}</b> ({player.ballsFaced})</p>
         })}
-        <p><span>{left ? 'Bowling' : 'Final bowler'}</span>{india.bowler}<b>{bowler?.wickets ?? 0}–{bowler?.runs ?? 0}</b> ({bowler?.overs ?? '0.0'})</p>
+        {bowler && <p><span>{complete ? 'Final bowler' : 'Bowling'}</span>{bowler.playerName}
+          <b>{bowler.wickets}–{bowler.runsConceded}</b> ({overs(bowler.legalBalls)})</p>}
       </div>
     </details>
   </>
 }
 
-function Commentary({ deliveries, loading = false }: { deliveries: Delivery[], loading?: boolean }) {
-  const [innings, setInnings] = useState(2)
-  const rows = innings === 2 ? deliveries : first
+function Commentary({ match }: { match: LiveMatch }) {
+  const [selected, select] = useState<number>()
+  const innings = selected ?? match.inningsNumber
+  const rows = match.deliveries.filter(ball => ball.innings === innings).reverse()
   return <section className="mc-feed mc-panel">
     <div className="mc-feed-head">
       <h2>Commentary</h2>
-      <select aria-label="Commentary innings" value={innings} onChange={e => setInnings(Number(e.target.value))}>
-        <option value="2">2nd · IND</option>
-        <option value="1">1st · AUS</option>
+      <select aria-label="Commentary innings" value={innings} onChange={e => select(Number(e.target.value))}>
+        {match.innings.map(frame => <option key={frame.number} value={frame.number}>
+          {frame.number === 1 ? '1st' : '2nd'} · {frame.battingTeam}
+        </option>)}
       </select>
     </div>
-    {loading || !rows.length ? <p role="status">{loading ? 'Loading deliveries…' : 'Waiting for the first ball.'}</p> :
+    {!rows.length ? <p role="status">Waiting for the first ball.</p> :
       <ol key={innings} tabIndex={0} aria-label="Deliveries, newest first, times in IST" aria-live="polite" aria-relevant="additions text">
-        {rows.slice().reverse().map(ball =>
-          <li key={ball.sequence} data-result={result(ball)}>
-            <div>{ball.over - 1}.{ball.ball}<strong>{result(ball)}</strong></div>
-            <div><small>#{ball.sequence} · {ball.time} IST</small>
-              <b>{ball.bowler.split(' ').at(-1)} to {ball.batter.split(' ').at(-1)}</b>
-              <p>{ball.text || 'Commentary pending…'}</p></div>
+        {rows.map(ball =>
+          <li key={ball.id} data-result={deliveryLabel(ball)}>
+            <div>{ball.overNumber - 1}.{ball.ballNumber}<strong>{deliveryLabel(ball)}</strong></div>
+            <div><small>#{ball.sequence} · {timeIST.format(new Date(ball.occurredAt))} IST · {ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</small>
+              <b>{ball.bowlerName} to {ball.batterName}</b>
+              <p>{ball.commentary}</p></div>
           </li>)}
       </ol>}
   </section>
 }
 
 export default function Centre() {
-  const [count, setCount] = useState(98)
-  const [replay, setReplay] = useState(0)
+  const { match, connection } = useLiveMatch()
   const [section, setSection] = useState<Section>('Overview')
-  const deliveries = chase.slice(0, count)
-  const complete = count === chase.length
   const fanSection = section === 'Overview' || section === 'Scorecard' || section === 'Analytics' ? null : section
-  useEffect(() => { document.title = 'India vs Australia · Match Centre | Krikbuzz Live' }, [])
-
-  function advance() {
-    if (complete) {
-      setReplay(replay + 1)
-      setCount(98)
-    } else setCount(count + 1)
-  }
+  const Status = connection === 'connected' ? Radio : connection === 'offline' ? Unplug : RefreshCw
+  const status = !match ? '' : match.status === 'complete' ? 'Final' : match.inningsNumber === 1 ? '1st innings' : '2nd innings'
+  useEffect(() => { document.title = 'India vs Australia · T20 simulation | Krikbuzz Live' }, [])
 
   return <div className="frame mc">
     <div className="mc-title">
       <h1>India <em>vs</em> Australia</h1>
-      <span>{complete ? 'Final' : '2nd innings'} · T20</span>
-      <span role="status"><Unplug size={14}/> Offline demo</span>
-      <button onClick={advance} title={complete ? 'Reset the demo and clear local interactions' : 'Simulate the next delivery'}>
-        {complete ? <>Reset demo <RotateCcw size={16}/></> : <>Next ball <ChevronRight size={17}/></>}
-      </button>
+      <span>Simulated T20{status && ' · ' + status}</span>
+      <span role="status" data-connection={connection}><Status size={16}/>{connectionLabel[connection]}
+        {match && connection !== 'connected' && ' · Last score'}</span>
     </div>
-    <Scoreboard deliveries={deliveries}/>
-    <nav className="mc-tabs" aria-label="Match sections">{tabs.map(tab =>
-      <button key={tab} aria-pressed={section === tab} onClick={e => {
-        setSection(tab)
-        e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      }}>{tab}</button>)}</nav>
-    {section === 'Overview' && <div className="mc-overview">
-      <Pitch delivery={deliveries[count - 1]}/>
-      <Commentary deliveries={deliveries}/>
-    </div>}
-    {section === 'Scorecard' && <Scorecard deliveries={deliveries}/>}
-    {section === 'Analytics' && <Suspense fallback={<p role="status">Loading charts…</p>}>
-      <Analytics deliveries={deliveries}/>
-    </Suspense>}
-    <div hidden={!fanSection}>
-      <Fans key={replay} section={fanSection ?? 'Predictions'} over={Math.floor(count / 6) + 2} deliveries={deliveries}/>
-    </div>
+    {!match ? <section className="mc-panel mc-wait" role="status">
+      <Radio size={28}/><h2>{connection === 'offline' ? 'Simulator offline' : 'Connecting to the simulator…'}</h2>
+      <p>Scores and commentary will appear when the match feed connects.</p>
+    </section> : <>
+      <Scoreboard match={match}/>
+      <nav className="mc-tabs" aria-label="Match sections">{tabs.map(tab =>
+        <button key={tab} aria-pressed={section === tab} onClick={e => {
+          setSection(tab)
+          e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}>{tab}</button>)}</nav>
+      {section === 'Overview' && <div className="mc-overview">
+        <Pitch delivery={match.deliveries.at(-1)}/>
+        <Commentary key={match.runId} match={match}/>
+      </div>}
+      {section === 'Scorecard' && <Scorecard match={match}/>}
+      {section === 'Analytics' && <Suspense fallback={<p role="status">Loading charts…</p>}>
+        <Analytics match={match}/>
+      </Suspense>}
+      <div hidden={!fanSection}>
+        <Fans key={match.runId} section={fanSection ?? 'Predictions'} match={match} connected={connection === 'connected'}/>
+      </div>
+    </>}
   </div>
 }

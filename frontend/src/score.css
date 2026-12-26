@@ -1,4 +1,4 @@
-﻿.team {
+.team {
   /* Preserve national colours independently of the product palette. */
   --flag-saffron: #ff9933;
   --flag-green: #138808;
@@ -25,6 +25,8 @@
   grid-template-areas:"status teams rate recent" "chase teams rate recent";
   grid-template-columns:repeat(4,auto);
 }
+.score.score-wait {grid-template-areas:'status action' 'chase action';grid-template-columns:auto auto}
+.score .equation {white-space:normal}
 .score small,.equation {font-size:clamp(12px,1vw,16px);color:var(--muted);white-space:nowrap}
 .status,.status strong,.team,.teams {display:flex;align-items:center;gap:9px}
 .status {grid-area:status;align-self:end}
@@ -36,7 +38,7 @@
 .team svg {width:32px;border-radius:2px}
 .team abbr {text-decoration:none}
 .teams strong,.metric+strong {font:700 clamp(29px,2.65vw,47px)/1 var(--stat);letter-spacing:-.055em}
-.teams>div:first-child strong,.metric+strong {color:var(--accent)}
+.teams [data-active=true] strong,.metric+strong {color:var(--accent)}
 .teams small {display:inline-block;margin-left:2px}
 .versus,.metric {color:var(--muted);font-size:11px;text-transform:uppercase}
 .metric {display:block;margin-bottom:11px;letter-spacing:.12em}
@@ -104,6 +106,7 @@
     padding:18px;
   }
   .score[data-detail=true] {grid-template-areas:"status status" "teams teams" "rate recent" "chase chase"}
+  .score.score-wait {grid-template-areas:'status' 'chase' 'action';grid-template-columns:1fr}
   .status small {margin-left:auto}
   .score .teams {justify-content:space-between;padding-block:14px;border-block:var(--line)}
   .teams small {display:inline;font-size:11px}

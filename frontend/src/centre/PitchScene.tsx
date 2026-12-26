@@ -2,11 +2,11 @@ import { useEffect, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Line, OrthographicCamera } from '@react-three/drei'
 import { SRGBColorSpace, type Mesh } from 'three'
-import type { Delivery } from './fixture'
+import type { BallDelivery } from '../live/types'
 import { markers, shot } from './oval'
 
 type Props = {
-  delivery: Delivery
+  delivery: BallDelivery
   ground: HTMLCanvasElement
   replay: number
   view: number
@@ -21,7 +21,8 @@ function Trajectory({ delivery }: Pick<Props, 'delivery'>) {
   useFrame(({ invalidate }, delta) => {
     time.current += Math.min(delta, .05)
     const t = time.current
-    const progress = t < .55 ? t / .55 * 2 : 2 + Math.min(1, (t-.55)/1.1) * (points.length-3)
+    const duration = delivery.kind === 'wicket' ? .1 : delivery.kind === 'dot' ? .4 : 1.1
+    const progress = t < .55 ? t / .55 * 2 : 2 + Math.min(1, (t-.55)/duration) * (points.length-3)
     const i = Math.floor(progress)
     const a = points[i], b = points[i+1] ?? a
     const f = progress - i
@@ -73,7 +74,7 @@ function Oval({ delivery, ground, view, replay, stop }: Props) {
       </mesh>)}
       <mesh position={[0,2,0]}><boxGeometry args={[1.45,.18,.22]}/><meshBasicMaterial color="white"/></mesh>
     </group>)}
-    <Trajectory key={delivery.sequence + '-' + replay} delivery={delivery}/>
+    <Trajectory key={delivery.id + '-' + replay} delivery={delivery}/>
   </>
 }
 

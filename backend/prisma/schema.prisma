@@ -103,6 +103,7 @@ model Ball {
   totalRuns  Int
   legal      Boolean
   wickets    Int
+  scoreAfter Json
   occurredAt DateTime    @db.Timestamptz(3)
   commentary Commentary?
   createdAt  DateTime    @default(now()) @db.Timestamptz(3)

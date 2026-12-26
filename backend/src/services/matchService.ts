@@ -8,6 +8,7 @@ import type {
   MatchSummary,
 } from '../types/match.js'
 import type { EventStore } from './eventStore.js'
+import { errorDetails } from '../utils/errors.js'
 import { applyDelivery, createDemoMatch, createNextOutcome, scorecardOvers } from './matchEngine.js'
 
 export type MatchUpdate =
@@ -24,12 +25,14 @@ export class MatchService {
   private interval: NodeJS.Timeout | undefined
   private restartTimer: NodeJS.Timeout | undefined
   private running = false
-  private advancing = false
+  private advancing?: Promise<BallDelivery | null>
+  private resetting?: Promise<void>
+  private following = false
 
   constructor(
     private readonly eventStore: EventStore,
     private readonly logger: Logger,
-    private readonly intervalMs = 3_000,
+    private readonly intervalMs = 2_500,
     private readonly restartDelayMs = 15_000,
     private readonly random: () => number = Math.random,
   ) {}
@@ -43,8 +46,7 @@ export class MatchService {
   }
 
   async initialize(): Promise<void> {
-    const saved = await this.eventStore.initialize(structuredClone(this.state))
-    if (saved) this.state = saved
+    this.state = await this.eventStore.initialize(structuredClone(this.state))
   }
 
   start(): void {
@@ -54,12 +56,13 @@ export class MatchService {
     this.scheduleNextBall()
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.running = false
     if (this.interval) clearInterval(this.interval)
     if (this.restartTimer) clearTimeout(this.restartTimer)
     this.interval = undefined
     this.restartTimer = undefined
+    await Promise.allSettled([this.advancing, this.resetting])
   }
 
   subscribe(listener: Listener): () => void {
@@ -97,40 +100,80 @@ export class MatchService {
     return structuredClone(this.state.deliveries)
   }
 
+  async history(id: string, since: number) {
+    if (id !== this.state.id) return null
+    return this.eventStore.history(id, since)
+  }
+
   getCommentary(id: string): CommentaryEntry[] | null {
     if (id !== this.state.id) return null
     return structuredClone(this.state.commentary)
   }
 
-  async advance(kind?: DeliveryKind): Promise<BallDelivery | null> {
-    if (this.advancing || this.state.status !== 'live') return null
-    this.advancing = true
-    try {
-      const next = structuredClone(this.state)
-      const deliveryResult = applyDelivery(
-        next,
-        kind ?? createNextOutcome(this.state, this.random),
-      )
-      await this.eventStore.persistDelivery(next, deliveryResult.delivery)
-      this.state = next
-      const match = structuredClone(next)
-      this.publish({ type: 'delivery', match, delivery: deliveryResult.delivery })
-      if (deliveryResult.inningsCompleted) this.publish({ type: 'innings-complete', match })
-      if (deliveryResult.matchCompleted) {
-        this.publish({ type: 'match-complete', match })
-        this.scheduleRestart()
-      }
-      return deliveryResult.delivery
-    } finally {
-      this.advancing = false
+  advance(kind?: DeliveryKind): Promise<BallDelivery | null> {
+    return this.advanceOnce(kind, false)
+  }
+
+  private advanceOnce(kind: DeliveryKind | undefined, automatic: boolean) {
+    if (this.advancing || this.resetting || this.state.status !== 'live') return Promise.resolve(null)
+    this.advancing = this.commit(kind, automatic).finally(() => { this.advancing = undefined })
+    return this.advancing
+  }
+
+  // After a lost compare-and-set, follow the winner until it stops making progress.
+  private async catchUp() {
+    const saved = await this.eventStore.initialize(structuredClone(this.state))
+    if (saved.revision === this.state.revision && saved.runId === this.state.runId) return false
+    this.state = saved
+    this.following = true
+    this.publish({ type: 'reset', match: structuredClone(saved) })
+    if (saved.status === 'complete') this.scheduleRestart()
+    else this.scheduleNextBall()
+    return true
+  }
+
+  private async commit(kind: DeliveryKind | undefined, automatic: boolean): Promise<BallDelivery | null> {
+    if (automatic && this.following) {
+      if (await this.catchUp() || !this.running) return null
+      this.following = false
     }
+    const started = performance.now()
+    const next = structuredClone(this.state)
+    const deliveryResult = applyDelivery(next, kind ?? createNextOutcome(next, this.random))
+    const writing = performance.now()
+    try {
+      await this.eventStore.persistDelivery(next, deliveryResult.delivery)
+    } catch (error) {
+      const { code } = errorDetails(error)
+      // Also covers a lost response after COMMIT on the next attempt.
+      if ((code === 'P2025' || code === 'P2002') && await this.catchUp()) return null
+      throw error
+    }
+    const committed = performance.now()
+    this.state = next
+    const match = structuredClone(next)
+    this.publish({ type: 'delivery', match, delivery: deliveryResult.delivery })
+    if (deliveryResult.inningsCompleted) this.publish({ type: 'innings-complete', match })
+    if (deliveryResult.matchCompleted) {
+      this.publish({ type: 'match-complete', match })
+      this.scheduleRestart()
+    }
+    const finished = performance.now()
+    this.logger.info({
+      seq: match.revision, runId: match.runId, automatic,
+      processingMs: +(writing - started + finished - committed).toFixed(2),
+      writeMs: +(committed - writing).toFixed(2),
+      totalMs: +(finished - started).toFixed(2),
+    }, 'Delivery committed')
+    return deliveryResult.delivery
   }
 
   private scheduleNextBall(): void {
     if (!this.running || this.interval) return
     this.interval = setInterval(() => {
-      if (this.running && this.state.status === 'live') void this.advance().catch(() => {
-        this.logger.error('Delivery failed to commit. Retrying on the next tick.')
+      if (!this.running || this.advancing || this.state.status !== 'live') return
+      void this.advanceOnce(undefined, true).catch(error => {
+        this.logger.error(errorDetails(error), 'Delivery failed to commit. Retrying on the next tick.')
       })
     }, this.intervalMs)
   }
@@ -141,7 +184,10 @@ export class MatchService {
     if (!this.running || this.restartTimer) return
     this.restartTimer = setTimeout(() => {
       this.restartTimer = undefined
-      void this.restartDemo()
+      this.resetting = this.restartDemo().catch(error => {
+        this.logger.error(errorDetails(error), 'Failed to initialize the next demo run')
+        this.scheduleRestart()
+      }).finally(() => { this.resetting = undefined })
     }, this.restartDelayMs)
   }
 
@@ -150,13 +196,12 @@ export class MatchService {
     const next = createDemoMatch(this.state.runId + 1)
     next.revision = this.state.revision
     try {
-      if (this.eventStore.reset) await this.eventStore.reset(next, this.state.runId)
-      else await this.eventStore.initialize(next)
-    } catch {
-      this.logger.error('Failed to initialize the next demo run')
-      this.scheduleRestart()
-      return
+      await this.eventStore.reset(next, this.state.runId)
+    } catch (error) {
+      if (errorDetails(error).code === 'P2025' && await this.catchUp()) return
+      throw error
     }
+    this.following = false
     this.state = next
     this.publish({ type: 'reset', match: structuredClone(next) })
     if (this.running) this.scheduleNextBall()
@@ -167,7 +212,7 @@ export class MatchService {
       try {
         listener(update)
       } catch (error) {
-        this.logger.error({ err: error, updateType: update.type }, 'Match update subscriber failed')
+        this.logger.error({ ...errorDetails(error), updateType: update.type }, 'Match update subscriber failed')
       }
     }
   }

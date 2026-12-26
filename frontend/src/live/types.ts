@@ -49,6 +49,15 @@ export interface InningsState {
   target: number | null
   completed: boolean
   extras: { total: number; wides: number; noBalls: number }
+  freeHit: boolean
+  fallOfWickets: {
+    sequence: number
+    batterId: string
+    batterName: string
+    runs: number
+    wicket: number
+    legalBalls: number
+  }[]
   strikerId: string | null
   nonStrikerId: string | null
   currentBowlerId: string
@@ -62,6 +71,8 @@ export interface BallDelivery {
   runId: number
   innings: number
   sequence: number
+  seq: number
+  scoreAfter: { runs: number; wickets: number; legalBalls: number }
   overNumber: number
   ballNumber: number
   batterId: string
@@ -81,6 +92,7 @@ export interface BallDelivery {
 export interface CommentaryEntry {
   id: string
   matchId: string
+  runId: number
   innings: number
   sequence: number
   kind: DeliveryKind
@@ -104,7 +116,12 @@ export interface LiveMatch {
   currentRunRate: string
   requiredRunRate: string | null
   target: number | null
+  remainingRuns: number | null
+  remainingBalls: number
 }
+
+export type MatchSummary = Pick<LiveMatch, 'id' | 'teams' | 'format' | 'status' | 'inningsNumber' | 'summary'>
+  & Pick<InningsState, 'runs' | 'wickets'> & { overs: string; updatedAt: string }
 
 export interface ApiResponse<T> {
   data: T

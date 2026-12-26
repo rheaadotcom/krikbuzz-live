@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Box, RotateCcw, Scan, View } from 'lucide-react'
-import type { Delivery } from './fixture'
+import type { BallDelivery } from '../live/types'
 import { drawOval, markers, shot, type Point } from './oval'
 import './pitch.css'
 
@@ -13,7 +13,7 @@ class PitchBoundary extends Component<{children: ReactNode, stop: () => void}> {
   render() { return this.state.failed ? null : this.props.children }
 }
 
-function Diagram({ delivery, ground }: { delivery: Delivery, ground: HTMLCanvasElement }) {
+function Diagram({ delivery, ground }: { delivery: BallDelivery, ground: HTMLCanvasElement }) {
   const image = useMemo(() => ground.toDataURL(), [ground])
   const { points, color, highlight } = shot(delivery)
   const project = ([x, y, z]: Point) => [x, z * .6 - y * .8]
@@ -30,7 +30,7 @@ function Diagram({ delivery, ground }: { delivery: Delivery, ground: HTMLCanvasE
   </svg>
 }
 
-export default function Pitch({ delivery }: { delivery: Delivery }) {
+export default function Pitch({ delivery }: { delivery?: BallDelivery }) {
   const [ground] = useState(drawOval)
   const [enabled, setEnabled] = useState(false)
   const [view, setView] = useState(0)
@@ -47,9 +47,15 @@ export default function Pitch({ delivery }: { delivery: Delivery }) {
     return () => query.removeEventListener('change', check)
   }, [])
   const stop = () => setEnabled(false)
+  if (!delivery) return <section className="kb-pitch" aria-label="Pitch view">
+    <div className="kb-pitch-bar"><Box size={19} color="var(--accent)"/><h2>Pitch view</h2></div>
+    <div className="kb-pitch-field"><img src={ground.toDataURL()} alt="Simulated cricket pitch" className="w-full h-full object-contain"/></div>
+    <div className="kb-pitch-caption">Waiting for the opening delivery</div>
+  </section>
   const diagram = <Diagram delivery={delivery} ground={ground}/>
-  const result = delivery.wicket ? 'Wicket' : delivery.runs === 0 ? 'Dot ball'
-    : delivery.runs + (delivery.runs === 1 ? ' run' : ' runs')
+  const result = delivery.kind === 'wicket' ? 'Wicket' : delivery.kind === 'dot' ? 'Dot ball'
+    : delivery.kind === 'wide' ? 'Wide' : delivery.kind === 'no-ball' ? 'No-ball'
+    : delivery.batterRuns + (delivery.batterRuns === 1 ? ' run' : ' runs')
   return <section className="kb-pitch" aria-label="Pitch view">
     <div className="kb-pitch-bar">
       <Box size={19} color="var(--accent)" aria-hidden="true"/>
@@ -66,7 +72,7 @@ export default function Pitch({ delivery }: { delivery: Delivery }) {
       </Suspense></PitchBoundary> : diagram}
     </div>
     <div className="kb-pitch-caption">
-      <span>Simulated trajectory</span>
+      <span>Illustrative simulation</span>
       <strong style={{ color: shot(delivery).color }}>#{delivery.sequence} · {result}</strong>
     </div>
   </section>

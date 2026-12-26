@@ -8,8 +8,8 @@ The API uses Neon PostgreSQL through Prisma 7 and the PostgreSQL driver adapter.
 2. In the repository root run the following PowerShell commands. The conditional copy preserves an existing file.
 
 ```powershell
-cd backend
-npm ci
+Set-Location backend
+npm.cmd ci
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
@@ -26,24 +26,40 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 | CLIENT_ORIGIN | `http://localhost:5173` or the exact frontend origin without a trailing slash |
 | LOG_LEVEL | `info` |
 
-Keep Neon's encoded credentials and TLS parameters, including `sslmode=require` or `verify-full`. The server validates Neon hosts and fails closed if configuration is incomplete. The CLI reads `DIRECT_URL` in `prisma.config.ts`. The runtime and seed use `DATABASE_URL`. See [Prisma 7 PostgreSQL connection setup](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql).
+Keep Neon's encoded credentials and channel binding parameter. Use `sslmode=verify-full` for both URLs. The configuration loader upgrades `sslmode=require` to `verify-full` in memory and checks that both URLs target the same endpoint and database. The CLI reads `DIRECT_URL` in `prisma.config.ts`. The runtime and seed use `DATABASE_URL`. The seed does not require a JWT secret. See [Prisma 7 PostgreSQL connection setup](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql).
 
 4. Run these commands from `backend`. Validation and generation work before filling in credentials. Deploy and seed require credentials.
 
 ```powershell
-npx prisma validate
-npx prisma generate
-npx prisma migrate deploy
-npx prisma db seed
-npm run build
-npm run lint
-npm test
-npm run dev
+npx.cmd prisma validate
+npx.cmd prisma generate
+npx.cmd prisma migrate status
+# Review any pending SQL under prisma/migrations before deploying.
+npx.cmd prisma migrate deploy
+npx.cmd prisma db seed
+npm.cmd run build
+npm.cmd run lint
+npm.cmd test
+npm.cmd start
 ```
 
 The initial migration creates the schema and constraints. The seed creates `demo`, both teams' players and the first innings. Running it again preserves existing play. The API can also initialize a missing demo after migrations. The migration contains no historical records. For a populated project, plan a separate data import before cutover. Keep one simulator process per database branch. Stop it before running another instance. A completed match resets after 15 seconds with a new run ID, retaining the earlier run in Neon. Ball sequence numbers continue across innings and runs. The live API serves the current run.
 
-5. In a second terminal from the repository root run `cd frontend`, `npm ci`, then `npm run dev`. Visit `http://localhost:5173`. Vite proxies `/api` and `/ws`. Check `http://localhost:4000/api/health` for persistence `neon`. For production run `npm start` after generating and building, use HTTPS/WSS and proxy WebSocket upgrades.
+5. In a second terminal from the repository root run `Set-Location frontend`, `npm.cmd ci`, then `npm.cmd run dev`. Visit `http://localhost:5173`. Vite proxies `/api` and `/ws`. Check `http://localhost:4000/api/health` for persistence `neon`. Use HTTPS/WSS and proxy WebSocket upgrades in production.
+
+## Startup diagnostics
+
+The server and seed share a readiness check. A query checks the public tables and columns before demo initialization. Transient failures get up to three attempts, with 500 ms and 1 s delays. The six-connection pool allows 15 seconds to acquire a connection. Interactive transactions allow 30 seconds to start and 60 seconds to finish. Reading an existing demo requires no interactive transaction.
+
+| Log code | What to check |
+| --- | --- |
+| `INVALID_CONFIG` | Check the named keys in `backend/.env` and any process overrides. |
+| `P1001` or `ETIMEDOUT` | Check the Neon endpoint, DNS and outbound connectivity. An open TCP port alone does not confirm a successful PostgreSQL login. |
+| `SCHEMA_MISMATCH` | Verify the branch, permissions and migration status before applying any pending migration. |
+| `P2028` | Check connection acquisition latency and transaction duration. Confirm that only one simulator is running. |
+| `EADDRINUSE` | Check which process is listening on the configured port. |
+
+Press Ctrl+C to stop the simulator and drain in-flight work before the Prisma client disconnects.
 
 ## Accounts and access
 

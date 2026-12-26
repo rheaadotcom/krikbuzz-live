@@ -1,6 +1,7 @@
-import type { ApiResponse, BallDelivery, LiveMatch } from './types'
+import type { ApiResponse, BallDelivery, LiveMatch, MatchSummary } from './types'
 import type { PredictionBucket } from '../centre/fanData'
 
+export type Ranking = { rank: number; name: string; correct: number; points: number }
 export type Credentials = { email: string, password: string }
 export type PredictionRequest = { over: number, bucket: PredictionBucket }
 export type PredictionResult = { over: number, locked: boolean, points: number | null }
@@ -23,14 +24,15 @@ export function createMatchClient(origin: string, request: typeof fetch = fetch)
     health: () => api<unknown>('/health'),
     signup: (user: Credentials & { name: string }) => api<unknown>('/auth/signup', user),
     login: (user: Credentials) => api<unknown>('/auth/login', user),
-    matches: () => api<ApiResponse<LiveMatch[]>>('/matches'),
+    matches: () => api<ApiResponse<MatchSummary[]>>('/matches'),
     match(id: string) {
       const path = '/matches/' + encodeURIComponent(id)
       return {
+        snapshot: (signal?: AbortSignal) => api<ApiResponse<LiveMatch>>(path, undefined, signal),
         balls: (since: number, signal?: AbortSignal) =>
           api<ApiResponse<BallDelivery[]>>(`${path}/balls?since=${since}`, undefined, signal),
         predict: (pick: PredictionRequest) => api<ApiResponse<PredictionResult>>(path + '/predictions', pick),
-        leaderboard: () => api<unknown>(path + '/leaderboard'),
+        leaderboard: (signal?: AbortSignal) => api<ApiResponse<Ranking[]>>(path + '/leaderboard', undefined, signal),
         chat: (message: string) => api<unknown>(path + '/chat', { message }),
         ask: (question: string) => api<unknown>(path + '/ask', { question }),
         simulate: () => api<unknown>(path + '/simulate', {}),

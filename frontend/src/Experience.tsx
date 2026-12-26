@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Box, Headphones, MessagesSquare, Radio, RefreshCw, Sparkles, Target, Trophy } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
@@ -90,8 +90,8 @@ export function Experience() {
       <h2>Play the <em>demo.</em></h2>
       <ol className="steps">{[
         ['/match/demo', 'Check the chase', 'See the target and the last six balls.'],
-        ['/predictions', 'Call the over', 'Pick a run range for India’s next full over.'],
-        ['/ask', 'Ask about the match', 'Choose a question for a sample analysis.'],
+        ['/predictions', 'Call the over', 'Pick a run range for the next full over.'],
+        ['/ask', 'Ask about the match', 'Explore the current scorecard.'],
       ].map(([path, title, body], index) => <li key={path}>
         <Link to={path}><b>0{index+1}</b>{title}<ArrowUpRight size={20}/></Link><p>{body}</p>
       </li>)}</ol>

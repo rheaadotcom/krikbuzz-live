@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check, Lock, MessagesSquare, Send, Sparkles, Target, Trophy } from 'lucide-react'
-import { target, type Delivery } from './fixture'
-import { buckets, chatHistory, demoResult, demoStandings, pastPicks, previewReply, questions, total } from './fanData'
+import type { LiveMatch } from '../live/types'
+import { createMatchClient, type Ranking } from '../live/contract'
+import { buckets, chatHistory, demoResult, nextOver, previewReply, questions } from './fanData'
 import type { ChatMessage, Prediction, PredictionBucket, Reply } from './fanData'
 import './fans.css'
 
 interface FanProps {
   section: 'Predictions' | 'Leaderboard' | 'Fan chat' | 'Ask the Match'
-  over: number
-  deliveries: Delivery[]
+  match: LiveMatch
+  connected: boolean
 }
 
 function PredictionForm({ over, submitted, onPick }: {
   over: number
   submitted?: Prediction
-  onPick: (pick: Prediction) => void
+  onPick: (bucket: PredictionBucket) => void
 }) {
   const [choice, select] = useState<PredictionBucket>()
   return <>
@@ -24,31 +25,39 @@ function PredictionForm({ over, submitted, onPick }: {
         onClick={() => select(bucket)}>{bucket}{choice === bucket && <Check size={16}/>}</button>)}
     </div>
     <button className="button compact primary" disabled={!choice || !!submitted}
-      onClick={() => choice && onPick({ over, bucket: choice })}>
+      onClick={() => choice && onPick(choice)}>
       {submitted ? <><Lock size={16}/> Locked</> : 'Submit prediction'}
     </button>
     <p role="status">{submitted ? 'Submitted locally · ' + submitted.bucket + ' runs' : 'Each correct pick earns 10 points. Picks lock on submission.'}</p>
   </>
 }
 
-function Standings({ points }: { points: number }) {
-  const ranked = demoStandings(points)
-  const rank = (score: number) => ranked.findIndex(entry => entry.points === score) + 1
+function Standings({ points, matchId }: { points: number; matchId: string }) {
+  const [ranked, setRanked] = useState<Ranking[]>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    const client = createMatchClient(import.meta.env.VITE_API_BASE_URL || window.location.origin)
+    client.match(matchId).leaderboard(controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setRanked(data) })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [matchId])
   return <div className="fan-panel">
     <div>
       <p className="fan-kicker"><Trophy/> Prediction leaderboard</p>
-      <table aria-label="Demo fan standings">
+      {ranked?.length ? <table aria-label="Simulator standings">
         <thead><tr><th>Rank</th><th>Fan</th><th>Correct</th><th>Points</th></tr></thead>
-        <tbody>{ranked.map(entry => <tr key={entry.name} aria-current={entry.current}>
-          <td>#{rank(entry.points)}</td><th scope="row">{entry.name}</th><td>{entry.correct}</td><td>{entry.points}</td>
+        <tbody>{ranked.map(entry => <tr key={entry.rank}>
+          <td>#{entry.rank}</td><th scope="row">{entry.name}</th><td>{entry.correct}</td><td>{entry.points}</td>
         </tr>)}</tbody>
-      </table>
+      </table> : <p role="status">{failed ? 'Standings unavailable.' : ranked ? 'No entries this match.' : 'Loading standings…'}</p>}
     </div>
     <div>
-      <h3>Your position</h3>
-      <strong className="fan-position">#{rank(points)}</strong>
-      <b>{points} points · {points / 10} correct</b>
-      <p>Fixture standings with your demo picks. Tied scores share a rank.</p>
+      <h3>Your practice score</h3>
+      <strong className="fan-position">{points}</strong>
+      <b>{points / 10} correct</b>
+      <p>Practice picks stay on this device. The leaderboard shows entries submitted to the simulator.</p>
     </div>
   </div>
 }
@@ -117,71 +126,66 @@ function Chat({ active }: { active: boolean }) {
   </div>
 }
 
-function Ask({ deliveries, active }: { deliveries: Delivery[], active: boolean }) {
+function Ask({ match, active }: { match: LiveMatch, active: boolean }) {
   const [replies, update] = useState<Reply[]>([])
-  const [pending, setPending] = useState('')
-  const [error, setError] = useState('')
   function ask(question: string) {
-    setPending(question)
-    setError('')
-    previewReply(question, deliveries)
-      .then(reply => update(items => [...items, reply]))
-      .catch(() => setError('Couldn’t read the demo scorecard. Try again.'))
-      .finally(() => setPending(''))
+    const reply = previewReply(question, match)
+    update(items => [...items, reply])
     return true
   }
   return <div className="fan-panel">
     <div>
       <p className="fan-kicker"><Sparkles/> Ask the Match · AI preview</p>
       <MessageLog active={active}>
-        {!replies.length && !pending && <h2>Ask about <em>the chase.</em></h2>}
+        {!replies.length && <h2>Ask about <em>the match.</em></h2>}
         {replies.map(({ question, text, source }, index) => <div key={index}>
           <b>{question}</b>{text}
           {source && <small><Check size={14}/> Demo scorecard · {source}</small>}
         </div>)}
-        {pending && <div><b>{pending}</b>Checking the scorecard…</div>}
       </MessageLog>
-      <Composer label="Ask a question" busy={!!pending} send={ask}/>
-      <p role="alert" className="fan-alert">{error}</p>
+      <Composer label="Ask a question" send={ask}/>
     </div>
     <div>
       <h3>Suggested questions</h3>
-      {questions.map(question => <button key={question} className="fan-link" disabled={!!pending}
+      {questions.map(question => <button key={question} className="fan-link"
         onClick={() => ask(question)}>{question}<ArrowUpRight size={17}/></button>)}
       <p>Preview answers use the demo scorecard at the time you ask. No AI service is connected.</p>
     </div>
   </div>
 }
 
-export default function Fans({ section, over, deliveries }: FanProps) {
-  const [picks, setPicks] = useState<Prediction[]>(pastPicks)
-  const history = picks.map(pick => demoResult(pick, deliveries, over))
+export default function Fans({ section, match, connected }: FanProps) {
+  const [picks, setPicks] = useState<Prediction[]>([])
+  const over = nextOver(match)
+  const innings = match.inningsNumber
+  const history = picks.map(pick => demoResult(pick, match))
   const points = history.reduce((sum, row) => sum + row.points, 0)
   return <>
     <div hidden={section !== 'Predictions'}>
       <div className="fan-panel">
         <div>
           <p className="fan-kicker"><Target/> Predict the next over</p>
-          {over > 20 || total(deliveries) >= target
+          {!connected ? <p>Reconnect to make a practice pick.</p> : over === null
             ? <h2>Predictions <em>closed</em></h2>
-            : <PredictionForm key={over} over={over} submitted={picks.find(pick => pick.over === over)}
-                onPick={pick => setPicks([pick, ...picks])}/>}
-          <p>Local demo only. Picks reset on replay or refresh.</p>
+            : <PredictionForm key={innings + '-' + over} over={over}
+                submitted={picks.find(pick => pick.innings === innings && pick.over === over)}
+                onPick={bucket => setPicks([{ bucket, innings, over }, ...picks])}/>}
+          <p>Local practice only. Picks reset at the next match or on refresh.</p>
         </div>
         <div>
           <h3>Pick history <em>· {points} pts</em></h3>
           <table aria-label="Prediction history">
             <thead><tr><th>Over</th><th>Pick</th><th>Result</th><th>Pts</th></tr></thead>
-            <tbody>{history.map(row => <tr key={row.over}>
-              <td>{row.over}</td><td>{row.bucket}</td><td>{row.result}</td><td>{row.points ? '+10' : '—'}</td>
+            <tbody>{history.map(row => <tr key={row.innings + '-' + row.over}>
+              <td>{match.innings[row.innings - 1].battingTeam} {row.over}</td><td>{row.bucket}</td><td>{row.result}</td><td>{row.points ? '+10' : '—'}</td>
             </tr>)}</tbody>
           </table>
-          <p>Overs 14–16 are sample picks.</p>
+          {!history.length && <p>No picks yet.</p>}
         </div>
       </div>
     </div>
-    {section === 'Leaderboard' && <Standings points={points}/>}
+    {section === 'Leaderboard' && <Standings key={innings + '-' + over} points={points} matchId={match.id}/>}
     <div hidden={section !== 'Fan chat'}><Chat active={section === 'Fan chat'}/></div>
-    <div hidden={section !== 'Ask the Match'}><Ask deliveries={deliveries} active={section === 'Ask the Match'}/></div>
+    <div hidden={section !== 'Ask the Match'}><Ask match={match} active={section === 'Ask the Match'}/></div>
   </>
 }

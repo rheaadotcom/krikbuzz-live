@@ -18,6 +18,25 @@ test('simulation emits at its configured interval and creates unique deliveries'
   assert.equal(new Set(balls.map(ball => ball.id)).size, balls.length)
 })
 
+test('shutdown waits for an in-flight simulation write and schedules no more deliveries', async t => {
+  let entered, finish
+  const started = new Promise(resolve => { entered = resolve })
+  const commit = new Promise(resolve => { finish = resolve })
+  const store = { persistDelivery: async () => { entered(); await commit } }
+  const service = new MatchService(store, createLogger('silent'), 5)
+  t.after(() => { finish(); return service.stop() })
+  service.start()
+  await started
+  let stopped = false
+  const shutdown = service.stop().then(() => { stopped = true })
+  await delay(20)
+  assert.equal(stopped, false)
+  assert.equal(service.isRunning, false)
+  finish()
+  await shutdown
+  assert.equal(service.getBalls('demo').length, 1)
+})
+
 test('completed demo automatically restarts with a new run ID', async t => {
   const service = new MatchService(new MemoryEventStore(), createLogger('silent'), 10_000, 20)
   t.after(() => service.stop())

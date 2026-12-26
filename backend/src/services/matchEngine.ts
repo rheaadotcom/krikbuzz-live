@@ -37,12 +37,12 @@ const bowlingOrder: Record<TeamCode, string[]> = {
 }
 
 const outcomes: Array<[DeliveryKind, number]> = [
-  ['dot', 27],
-  ['single', 32],
+  ['dot', 32],
+  ['single', 34],
   ['double', 8],
   ['triple', 1],
-  ['four', 16],
-  ['six', 8],
+  ['four', 12],
+  ['six', 5],
   ['wicket', 5],
   ['wide', 2],
   ['no-ball', 1],
@@ -91,6 +91,8 @@ function createInnings(
     legalBalls: 0,
     target,
     completed: false,
+    freeHit: false,
+    fallOfWickets: [],
     extras: { total: 0, wides: 0, noBalls: 0 },
     strikerId: batting[0].playerId,
     nonStrikerId: batting[1].playerId,
@@ -120,6 +122,8 @@ export function createDemoMatch(runId = Date.now()): MatchState {
     summary: '',
     currentRunRate: '0.00',
     requiredRunRate: null,
+    remainingRuns: null,
+    remainingBalls: 120,
     target: null,
   }
   refreshSummary(state)
@@ -148,11 +152,11 @@ function findCurrentBatter(innings: InningsState): BatterScore {
 }
 
 function inningsSummary(state: MatchState, innings: InningsState): string {
-  const overs = `${Math.floor(innings.legalBalls / 6)}.${innings.legalBalls % 6}`
+  const overs = scorecardOvers(innings.legalBalls)
   if (state.status === 'complete') return state.result ?? 'Match complete.'
   if (innings.target !== null) {
-    const needed = Math.max(innings.target - innings.runs, 0)
-    const remaining = Math.max(120 - innings.legalBalls, 0)
+    const needed = state.remainingRuns
+    const remaining = state.remainingBalls
     return `${state.teams.find(team => team.code === innings.battingTeam)?.name} need ${needed} runs from ${remaining} balls.`
   }
   return `${state.teams.find(team => team.code === innings.battingTeam)?.name} ${innings.runs}/${innings.wickets} after ${overs} overs.`
@@ -161,28 +165,19 @@ function inningsSummary(state: MatchState, innings: InningsState): string {
 function refreshSummary(state: MatchState): void {
   const innings = state.innings.at(-1)!
   state.target = innings.target
+  state.remainingBalls = innings.completed ? 0 : 120 - innings.legalBalls
+  state.remainingRuns = innings.target === null ? null : Math.max(innings.target - innings.runs, 0)
   state.currentRunRate = innings.legalBalls === 0
     ? '0.00'
     : ((innings.runs * 6) / innings.legalBalls).toFixed(2)
-  if (innings.target === null) {
-    state.requiredRunRate = null
-  } else {
-    const required = Math.max(innings.target - innings.runs, 0)
-    const remaining = 120 - innings.legalBalls
-    state.requiredRunRate = remaining > 0
-      ? ((required * 6) / remaining).toFixed(2)
-      : required === 0 ? '0.00' : null
-  }
+  state.requiredRunRate = state.remainingRuns === null || innings.completed
+    ? null : ((state.remainingRuns * 6) / state.remainingBalls).toFixed(2)
   state.summary = inningsSummary(state, innings)
 }
 
 function finishMatch(state: MatchState, innings: InningsState): void {
   innings.completed = true
   state.status = 'complete'
-  if (innings.number === 1) {
-    state.result = `${state.teams[0].name} win by ${innings.runs} runs`
-    return
-  }
   const firstInnings = state.innings[0]
   if (innings.runs >= (innings.target ?? Infinity)) {
     const wicketsRemaining = 10 - innings.wickets
@@ -213,6 +208,8 @@ export function applyDelivery(
     throw new Error('Cannot add a delivery to a completed innings')
   }
 
+  // Bowled is the only dismissal this simulator generates. It cannot stand on a free hit.
+  if (innings.freeHit && kind === 'wicket') kind = 'dot'
   const batter = findCurrentBatter(innings)
   const bowler = innings.bowling.find(({ playerId: id }) => id === innings.currentBowlerId)
   if (!bowler) throw new Error('The active bowler is not available')
@@ -220,6 +217,7 @@ export function applyDelivery(
   const overNumber = Math.floor(innings.legalBalls / 6) + 1
   const ballNumber = innings.legalBalls % 6 + 1
   const legal = kind !== 'wide' && kind !== 'no-ball'
+  innings.freeHit = kind === 'no-ball' || (innings.freeHit && kind === 'wide')
   const batterRuns = ({
     dot: 0,
     single: 1,
@@ -260,16 +258,22 @@ export function applyDelivery(
     batter.dismissal = `b ${bowler.playerName}`
     innings.wickets++
     bowler.wickets++
+    innings.fallOfWickets.push({
+      sequence, batterId: batter.playerId, batterName: batter.playerName,
+      runs: innings.runs, wicket: innings.wickets, legalBalls: innings.legalBalls,
+    })
     innings.strikerId = innings.batting.find(({ isOut, playerId: id }) =>
       !isOut && id !== innings.nonStrikerId)?.playerId ?? null
   } else if (batterRuns % 2 === 1) {
     rotateStrike(innings)
   }
 
-  if (legal && innings.legalBalls % 6 === 0) {
-    if (wickets === 0 && innings.strikerId && innings.nonStrikerId) rotateStrike(innings)
-    const nextBowler = innings.bowling[innings.legalBalls / 6 % innings.bowling.length]
-    innings.currentBowlerId = nextBowler.playerId
+  const won = innings.target !== null && innings.runs >= innings.target
+  const exhausted = innings.wickets === 10 || innings.legalBalls === 120
+  if (legal && innings.legalBalls % 6 === 0 && !won && !exhausted) {
+    rotateStrike(innings)
+    // Five front-line bowlers, each limited to four overs in a full T20 innings.
+    innings.currentBowlerId = innings.bowling[(innings.legalBalls / 6) % 5].playerId
   }
 
   const delivery: BallDelivery = {
@@ -278,6 +282,8 @@ export function applyDelivery(
     runId: state.runId,
     innings: innings.number,
     sequence,
+    seq: sequence,
+    scoreAfter: { runs: innings.runs, wickets: innings.wickets, legalBalls: innings.legalBalls },
     overNumber,
     ballNumber,
     batterId: batter.playerId,
@@ -319,10 +325,10 @@ export function applyDelivery(
   state.revision++
 
   let matchCompleted = false
-  if (innings.target !== null && innings.runs >= innings.target) {
+  if (won) {
     finishMatch(state, innings)
     matchCompleted = true
-  } else if (innings.wickets >= 10 || innings.legalBalls >= 120) {
+  } else if (exhausted) {
     innings.completed = true
     if (innings.number === 1) {
       const target = innings.runs + 1
@@ -351,4 +357,29 @@ export function createNextOutcome(state: MatchState, random = Math.random): Deli
 
 export function scorecardOvers(legalBalls: number): string {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`
+}
+
+/** Rebuild a complete or partial cycle from the ordered ledger, including its global cursor. */
+export function replayDeliveries(runId: number, balls: readonly BallDelivery[], startRevision = 0): MatchState {
+  const match = createDemoMatch(runId)
+  match.revision = startRevision
+  for (const ball of balls) {
+    if (ball.matchId !== match.id || ball.runId !== runId || ball.sequence !== match.revision + 1) {
+      throw new Error('Unexpected delivery cycle or sequence')
+    }
+    const { delivery } = applyDelivery(match, ball.kind, new Date(ball.occurredAt), {
+      generate: () => ball.commentary,
+    })
+    if (ball.innings !== delivery.innings || ball.batterId !== delivery.batterId ||
+      ball.bowlerId !== delivery.bowlerId || ball.kind !== delivery.kind ||
+      ball.overNumber !== delivery.overNumber || ball.ballNumber !== delivery.ballNumber ||
+      ball.legal !== delivery.legal || ball.totalRuns !== delivery.totalRuns ||
+      ball.extras !== delivery.extras || ball.wickets !== delivery.wickets ||
+      ball.batterRuns !== delivery.batterRuns || ball.scoreAfter && (
+        ball.scoreAfter.runs !== delivery.scoreAfter.runs ||
+        ball.scoreAfter.wickets !== delivery.scoreAfter.wickets ||
+        ball.scoreAfter.legalBalls !== delivery.scoreAfter.legalBalls
+      )) throw new Error('Persisted delivery does not reconcile with the scorecard')
+  }
+  return match
 }

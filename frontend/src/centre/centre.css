@@ -4,19 +4,24 @@
 .mc-title h1 {margin:0;font-size:clamp(30px,2.6vw,44px)}
 .mc-title span {color:var(--muted);font-size:13px;gap:6px}
 .mc-title span[role] {margin-left:auto}
-.mc-title button {gap:8px;min-height:44px;background:var(--accent);color:var(--ink);font-weight:700;border-radius:var(--radius);padding:0 16px}
-.mc-title button:hover {background:var(--accent-hover)}
+.mc-title span[data-connection=connected] {color:var(--live)}
+.mc-title span[data-connection=reconnecting] {color:var(--accent)}
+.mc-wait {padding:var(--gutter);display:grid;gap:10px}
+.mc-wait svg {color:var(--accent)}
+.mc-wait p,.mc-feed>p {color:var(--muted)}
 .mc-panel,.mc-score,.mc-players {background:var(--surface);border:var(--line);border-radius:12px}
 .mc-score {border-radius:12px 12px 0 0;justify-content:space-between;padding:24px var(--gutter);gap:18px}
 .mc-teams {gap:clamp(16px,2.2vw,40px)}
 .mc-teams>span,.mc-teams small,.mc-chase div,.mc-players span {color:var(--muted);font-size:13px}
 .mc-teams .team {letter-spacing:.04em;margin-bottom:5px}
 .mc-teams strong {display:inline-block;font:800 clamp(44px,4.5vw,78px)/1 var(--sport);transform:skewX(-6deg);letter-spacing:-.02em}
-.mc-teams>div:first-child strong,.mc-chase p b {color:var(--accent)}
+.mc-teams [data-active=true] strong,.mc-chase p b {color:var(--accent)}
 .mc-teams small {white-space:nowrap;margin-left:8px}
 .mc-chase,.mc-recent {padding-left:clamp(20px,3vw,56px);border-left:var(--line)}
 .mc-chase p {font:700 clamp(18px,1.6vw,28px)/1.25 var(--stat);letter-spacing:-.035em;margin-bottom:12px}
 .mc-chase abbr {margin-left:16px;text-decoration:none}
+.mc-chase abbr:first-child {margin-left:0}
+.mc-recent {min-width:clamp(208px,20vw,336px)}
 .mc-chase div b {color:var(--paper);margin-left:2px}
 .mc-players {border-top:none;border-radius:0 0 12px 12px;background:var(--raised);padding:0 var(--gutter);font-size:13px}
 .mc-players>div {gap:24px;padding:14px 0}
@@ -45,6 +50,8 @@
 .mc-feed [data-result="W"] strong {background:var(--error);color:var(--ink)}
 .mc-feed small,.mc-card small {display:block;color:var(--muted);font-size:12px;font-weight:450}
 .mc-feed p {font-size:14px;margin-top:4px;line-height:1.55}
+.mc-feed>p {padding:16px}
+.mc-feed [data-result=NB] strong,.mc-feed [data-result=WD] strong {font-size:11px}
 .mc-card,.mc-plot {margin-bottom:16px;padding:16px var(--gutter);min-width:0}
 .mc-card summary {font:700 20px/44px var(--stat)}
 .mc-card>div {overflow:auto}
@@ -81,11 +88,10 @@
 @media(max-width:759px) {
   .mc {width:92%;padding-top:calc(var(--bar) + 16px)}
   .mc :is(button,select,input,summary,[tabindex]) {scroll-margin-top:195px}
-  .mc-title {display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px}
-  .mc-title h1 {grid-column:1/3;font-size:clamp(23px,6.8vw,32px)}
-  .mc-title button {grid-column:3;grid-row:1/3;font-size:13px;padding:0 10px;gap:4px}
+  .mc-title {display:flex;flex-wrap:wrap;gap:6px 10px}
+  .mc-title h1 {width:100%;font-size:clamp(23px,6.8vw,32px)}
   .mc-title span {font-size:11px}
-  .mc-title span[role] {margin:0}
+  .mc-recent {min-width:0}
   .mc-score {position:sticky;top:0;z-index:4;display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px}
   .mc-teams {grid-column:1/-1;justify-content:space-between;border-bottom:var(--line);padding-bottom:12px}
   .mc-teams>div {display:grid;grid-template-columns:auto auto;gap:4px 10px;align-items:center}
@@ -115,7 +121,6 @@
   .mc-recent .balls li {width:26px}
 }
 @media(max-width:374px) {
-  .mc-title button svg {display:none}
   .mc-teams,.mc-teams>div {gap:4px}
   .mc-teams .team svg {width:20px}
 }

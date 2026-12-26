@@ -2,64 +2,47 @@ import { IndiaFlag, AustraliaFlag } from './Flags'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLiveMatch } from './live/useLiveMatch'
-import type { BallDelivery, TeamCode } from './live/types'
-
-function overs(legalBalls: number): string {
-  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`
-}
-
-function scoreFor(match: ReturnType<typeof useLiveMatch>['match'], team: TeamCode) {
-  return match.innings.find(innings => innings.battingTeam === team)
-}
-
-function deliveryLabel(delivery: BallDelivery): string {
-  if (delivery.kind === 'wicket') return 'W'
-  if (delivery.kind === 'wide') return 'WD'
-  if (delivery.kind === 'no-ball') return 'NB'
-  return String(delivery.totalRuns)
-}
-
-const connectionLabel = {
-  connecting: 'Connecting…',
-  connected: 'Live feed',
-  reconnecting: 'Reconnecting…',
-  offline: 'Offline demo',
-} as const
+import { connectionLabel, currentBalls, deliveryLabel, overs } from './live/match'
 
 export default function Score({ detail = false }: { detail?: boolean }) {
   const { match, connection, error } = useLiveMatch()
+  if (!match) return <section className="score score-wait" aria-label="India vs Australia T20 simulation">
+    <div className="status">
+      <strong data-connection={connection}><span className="live-dot"/>Simulated T20</strong>
+      <small role="status">{connectionLabel[connection]}</small>
+    </div>
+    <p className="equation">India vs Australia · Waiting for scores</p>
+    <Link className="button outline-action" to="/match/demo">View Match <ArrowRight size={17}/></Link>
+  </section>
   const currentInnings = match.innings.at(-1)!
-  const recent = match.deliveries
-    .filter(delivery => delivery.innings === match.inningsNumber)
-    .slice(-6)
+  const recent = currentBalls(match).slice(-6)
   const activeBatters = currentInnings.batting.filter(batter =>
     batter.playerId === currentInnings.strikerId || batter.playerId === currentInnings.nonStrikerId)
-  const activeBowlers = currentInnings.bowling
-    .filter(bowler => bowler.legalBalls > 0 || bowler.playerId === currentInnings.currentBowlerId)
-    .slice(-2)
-  const india = scoreFor(match, 'IND')
-  const australia = scoreFor(match, 'AUS')
+  const activeBowlers = currentInnings.bowling.filter(bowler => bowler.playerId === currentInnings.currentBowlerId)
+  const india = match.innings.find(inn => inn.battingTeam === 'IND')
+  const australia = match.innings.find(inn => inn.battingTeam === 'AUS')
 
-  return <section className="score" data-detail={detail} aria-label="India vs Australia live score">
+  return <section className="score" data-detail={detail} aria-label="India vs Australia simulated score">
     <div className="status">
       <strong className="flex items-center gap-2" data-connection={connection}>
-        <span className="live-dot"/>{match.status === 'complete' ? 'Full time' : 'Live'} <b>·</b> T20
+        <span className="live-dot"/>Simulated T20
       </strong>
       <small aria-live="polite" title={error ?? undefined}>{connectionLabel[connection]}</small>
     </div>
     <div className="teams">
-      <div><span className="team"><IndiaFlag/> <abbr title="India">IND</abbr></span>
+      <div data-active={currentInnings.battingTeam === 'IND'}><span className="team"><IndiaFlag/> <abbr title="India">IND</abbr></span>
         <strong>{india ? `${india.runs}/${india.wickets}` : '—'}</strong>
         <small>({india ? overs(india.legalBalls) : 'Yet to bat'}{india ? ' ov' : ''})</small>
       </div>
       <span className="versus">vs</span>
-      <div><span className="team"><AustraliaFlag/> <abbr title="Australia">AUS</abbr></span>
+      <div data-active={currentInnings.battingTeam === 'AUS'}><span className="team"><AustraliaFlag/> <abbr title="Australia">AUS</abbr></span>
         <strong>{australia ? `${australia.runs}/${australia.wickets}` : '—'}</strong>
         <small>({australia ? overs(australia.legalBalls) : 'Yet to bat'}{australia ? ' ov' : ''})</small>
       </div>
     </div>
     <div><span className="metric" title="Current run rate">CRR</span><strong>{match.currentRunRate}</strong></div>
     <div><span className="metric">Last 6 balls</span>
+      {!recent.length && <small>Awaiting first ball</small>}
       <ol className="balls flex">{recent.map(ball => {
         const label = deliveryLabel(ball)
         return <li key={ball.id} data-ball={label}>{label}</li>
