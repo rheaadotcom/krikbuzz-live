@@ -77,6 +77,20 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
             setError(null)
             delay = 1000
             armWatchdog()
+          } else if (type === 'commentary:updated' && current) {
+            const delivery = data.delivery
+            if (!delivery?.sequence) return
+            const updated: LiveMatch = {
+              ...current,
+              deliveries: current.deliveries.map(ball => ball.sequence === delivery.sequence ? delivery : ball),
+              commentary: current.commentary.map(entry => entry.sequence === delivery.sequence
+                ? { ...entry, text: delivery.commentary } : entry),
+            }
+            current = updated
+            setMatch(updated)
+            setConnection('connected')
+            setError(null)
+            armWatchdog()
           }
         } catch {
           stream.close()

@@ -32,4 +32,18 @@ export class MemoryEventStore implements EventStore {
     this.deliveries.push(structuredClone(delivery))
     this.saved = structuredClone(match)
   }
+
+  async updateCommentary(matchId: string, runId: number, sequence: number, text: string) {
+    const delivery = this.deliveries.find(ball =>
+      ball.matchId === matchId && ball.runId === runId && ball.sequence === sequence)
+    if (!delivery) return false
+    delivery.commentary = text
+    if (this.saved) {
+      const matchBall = this.saved.deliveries.find(ball => ball.sequence === sequence)
+      if (matchBall) matchBall.commentary = text
+      const entry = this.saved.commentary.find(row => row.sequence === sequence)
+      if (entry) entry.text = text
+    }
+    return true
+  }
 }

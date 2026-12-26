@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Lock, MessagesSquare, Send, Sparkles, Target, Trophy } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, Lock, MessagesSquare, Send, Sparkles, Target, Trophy } from 'lucide-react'
 import type { LiveMatch } from '../live/types'
-import { createMatchClient, type Ranking } from '../live/contract'
-import { buckets, chatHistory, demoResult, nextOver, previewReply, questions } from './fanData'
+import { createMatchClient, type MatchInsight, type Ranking } from '../live/contract'
+import { buckets, chatHistory, demoResult, nextOver, questions } from './fanData'
 import type { ChatMessage, Prediction, PredictionBucket, Reply } from './fanData'
 import './fans.css'
 
 interface FanProps {
-  section: 'Predictions' | 'Leaderboard' | 'Fan chat' | 'Ask the Match'
+  section: 'Predictions' | 'Leaderboard' | 'Fan chat' | 'Ask the Match' | 'Match Intelligence'
   match: LiveMatch
   connected: boolean
 }
@@ -126,24 +126,103 @@ function Chat({ active }: { active: boolean }) {
   </div>
 }
 
+function Intelligence({ match, active }: { match: LiveMatch, active: boolean }) {
+  const [insight, setInsight] = useState<MatchInsight>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!active) return
+    const controller = new AbortController()
+    createMatchClient(import.meta.env.VITE_API_BASE_URL || window.location.origin)
+      .match(match.id).insights(controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) { setInsight(data); setFailed(false) } })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [active, match.id, match.runId, match.revision])
+  return <div className="fan-panel ai-insight">
+    <div>
+      <p className="fan-kicker"><Sparkles/> Match intelligence</p>
+      {failed ? <p role="alert">Match intelligence is temporarily unavailable.</p>
+        : !insight ? <p role="status">Calculating the latest match situation…</p>
+          : <>
+            <h2>{insight.momentum === 'Even' ? 'Match <em>balanced</em>' : `${insight.momentum} <em>advantage</em>`}</h2>
+            <p>{insight.summary}</p>
+            <small>Revision {insight.revision} · {insight.provider} · {insight.model}</small>
+          </>}
+    </div>
+    <div>
+      <h3>Key players</h3>
+      {insight?.topBatters.map(player =>
+        <p key={player.name}><strong>{player.name}</strong> · {player.runs} runs ({player.balls} balls)</p>)}
+      {insight?.topWicketTaker
+        ? <p><strong>{insight.topWicketTaker.name}</strong> · {insight.topWicketTaker.wickets} wickets</p>
+        : <p>No wicket taker in the current innings.</p>}
+      {!!insight?.keyEvents.length && <>
+        <h3>Key events</h3>
+        {insight.keyEvents.map(event => <p key={event}>{event}</p>)}
+      </>}
+    </div>
+  </div>
+}
+
 function Ask({ match, active }: { match: LiveMatch, active: boolean }) {
-  const [replies, update] = useState<Reply[]>([])
-  function ask(question: string) {
-    const reply = previewReply(question, match)
-    update(items => [...items, reply])
-    return true
+  const [replies, update] = useState<Array<Reply & { revision?: number }>>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [lastQuestion, setLastQuestion] = useState('')
+  async function ask(question: string) {
+    if (busy) return false
+    setBusy(true)
+    setError('')
+    setLastQuestion(question)
+    const token = localStorage.getItem('krikbuzz_token') ?? undefined
+    if (!token) {
+      setError('Sign in to ask the match. The match score remains available without AI.')
+      setBusy(false)
+      return false
+    }
+    try {
+      const response = await createMatchClient(
+        import.meta.env.VITE_API_BASE_URL || window.location.origin,
+        fetch,
+        token,
+      ).match(match.id).ask(question)
+      update(items => [...items, {
+        question,
+        text: response.data.answer,
+        source: `${response.data.source} · revision ${response.data.revision}`,
+        revision: response.data.revision,
+      }])
+      return true
+    } catch {
+      setError('The match analyst could not answer right now. Try again.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function copy(text: string) {
+    try { await navigator.clipboard?.writeText(text) } catch { /* Clipboard is optional. */ }
   }
   return <div className="fan-panel">
     <div>
-      <p className="fan-kicker"><Sparkles/> Ask the Match · AI preview</p>
+      <p className="fan-kicker"><Sparkles/> Ask the Match · AI analyst</p>
       <MessageLog active={active}>
         {!replies.length && <h2>Ask about <em>the match.</em></h2>}
         {replies.map(({ question, text, source }, index) => <div key={index}>
-          <b>{question}</b>{text}
-          {source && <small><Check size={14}/> Demo scorecard · {source}</small>}
+          <b>You</b>{question}
+          <b>Match analyst</b>{text}
+          {source && <small><Check size={14}/> {source}</small>}
+          <button className="fan-link" onClick={() => copy(text)} aria-label="Copy assistant response">
+            Copy response <Copy size={16}/>
+          </button>
         </div>)}
+        {busy && <div role="status"><b>Match analyst</b>Thinking about the latest committed score…</div>}
       </MessageLog>
-      <Composer label="Ask a question" send={ask}/>
+      <Composer label="Ask a question" busy={busy} send={message => { void ask(message); return true }}/>
+      {error && <p className="fan-alert" role="alert">{error}</p>}
+      {!!error && lastQuestion && <button className="fan-link" disabled={busy}
+        onClick={() => void ask(lastQuestion)}>Retry last question <ArrowUpRight size={16}/></button>}
+      <button className="fan-link" disabled={!replies.length} onClick={() => { update([]); setError('') }}>Clear conversation</button>
     </div>
     <div>
       <h3>Suggested questions</h3>
@@ -187,5 +266,8 @@ export default function Fans({ section, match, connected }: FanProps) {
     {section === 'Leaderboard' && <Standings key={innings + '-' + over} points={points} matchId={match.id}/>}
     <div hidden={section !== 'Fan chat'}><Chat active={section === 'Fan chat'}/></div>
     <div hidden={section !== 'Ask the Match'}><Ask match={match} active={section === 'Ask the Match'}/></div>
+    <div hidden={section !== 'Match Intelligence'}>
+      <Intelligence match={match} active={section === 'Match Intelligence'}/>
+    </div>
   </>
 }

@@ -8,6 +8,7 @@ import { withDatabase } from './services/database.js'
 import { PrismaEventStore } from './services/prismaEventStore.js'
 import { createLogger } from './utils/logger.js'
 import { errorDetails } from './utils/errors.js'
+import { AIService } from './services/ai/aiService.js'
 
 function waitForShutdown() {
   return new Promise<NodeJS.Signals>(resolve => {
@@ -28,12 +29,13 @@ try {
   stage = 'database readiness'
   await withDatabase(config.DATABASE_URL, logger, async db => {
     stage = 'demo initialization'
+    const ai = new AIService(config)
     const matches = new MatchService(new PrismaEventStore(db), logger,
-      config.SIMULATION_INTERVAL_MS, config.SIMULATION_RESTART_MS)
+      config.SIMULATION_INTERVAL_MS, config.SIMULATION_RESTART_MS, Math.random, ai)
     await matches.initialize()
 
     stage = 'HTTP listen'
-    const server = createServer(createApp(matches, logger, config.CLIENT_ORIGIN, { db, config }))
+    const server = createServer(createApp(matches, logger, config.CLIENT_ORIGIN, { db, config, ai }))
     server.listen(config.PORT, '0.0.0.0')
     await once(server, 'listening')
     const io = createSocketServer(server, matches, logger, config.CLIENT_ORIGIN)

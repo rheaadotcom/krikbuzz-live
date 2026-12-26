@@ -182,4 +182,16 @@ export class PrismaEventStore implements EventStore {
     }
     this.upgradeSnapshot = false
   }
+
+  async updateCommentary(matchId: string, runId: number, sequence: number, text: string,
+    provider: string, model: string): Promise<boolean> {
+    const result = await this.db.commentary.updateMany({
+      where: {
+        ball: { matchId, runId: BigInt(runId), sequence },
+        aiEnhanced: false,
+      },
+      data: { text, aiEnhanced: true, aiProvider: provider, aiModel: model },
+    })
+    return result.count === 1
+  }
 }

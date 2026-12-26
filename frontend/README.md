@@ -16,6 +16,12 @@ Start the backend and Vite using the setup below. Open [the match centre](http:/
 
 Phase 4 verification passed at desktop (1440 px) and mobile (390 px) widths. The browser smoke test loaded the live match, scorecard, 3D pitch controls, commentary and mobile tab navigation. Neon health, snapshot, scorecard, commentary and historical-ball APIs returned HTTP 200. A controlled backend restart recovered the persisted Neon snapshot and continued play without replaying or deleting deliveries.
 
+## Phase 5 AI match centre
+
+The match centre now includes Match Intelligence and an authenticated Ask the Match conversation interface. Match insights use deterministic player, score, wicket and event data; the AI provider may explain that data in natural language but cannot replace the calculated statistics. Ask responses identify the match revision and persist the user/assistant conversation for the authenticated fan.
+
+AI commentary indicators appear only after an asynchronous enhanced result replaces the immediate rule-based line. Commentary updates arrive through `commentary:updated` WebSocket events. The live score, 3D pitch and commentary fallback continue independently if Gemini is unavailable or times out.
+
 The shared provider uses the HTTP and native WebSocket client in `src/live/contract.ts`. It opens `/ws?matchId=demo&since=…` with the last accepted revision and reconnects with bounded backoff. A fresh connection receives a full current-run snapshot, so replayed delivery notifications never append duplicate rows. Older HTTP results cannot rewind the live feed. A reset can change the run ID without changing the global sequence number. No historical deliveries from previous runs are included in the current scorecard.
 
 ## Matte Black and Electric Lime

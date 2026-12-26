@@ -1,12 +1,46 @@
-﻿import { useEffect } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Link, matchPath, useLocation } from 'react-router-dom'
+import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import Score from './Score'
 import { Prediction, Assistant, Community } from './Previews'
+import { createMatchClient } from './live/contract'
 
 function Account({ signup = false }: { signup?: boolean }) {
+  const navigate = useNavigate()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   return <>
-    <p>Accounts are planned for a later phase. You can explore the simulated match without an account.</p>
+    <p>{signup ? 'Create a fan account to save Ask the Match conversations.' : 'Sign in to use the authenticated AI match analyst.'}</p>
+    <form className="account-form" onSubmit={async event => {
+      event.preventDefault()
+      setBusy(true)
+      setError('')
+      try {
+        const client = createMatchClient(import.meta.env.VITE_API_BASE_URL || window.location.origin)
+        const response = signup
+          ? await client.signup({ name, email, password })
+          : await client.login({ email, password })
+        const data = response as { data: { token: string } }
+        localStorage.setItem('krikbuzz_token', data.data.token)
+        navigate('/match/demo')
+      } catch {
+        setError(signup ? 'Account creation failed.' : 'Sign in failed. Check your credentials.')
+      } finally {
+        setBusy(false)
+      }
+    }}>
+      {signup && <label>Name<input value={name} minLength={1} maxLength={64} required
+        onChange={event => setName(event.target.value)}/></label>}
+      <label>Email<input type="email" value={email} maxLength={254} required
+        onChange={event => setEmail(event.target.value)}/></label>
+      <label>Password<input type="password" value={password} minLength={8} maxLength={72} required
+        onChange={event => setPassword(event.target.value)}/></label>
+      <button className="button primary" disabled={busy}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
     <div className="actions">
       <Link className="button primary" to="/match/demo">Explore Demo <ArrowRight/></Link>
       <Link className="button outline-action" to={signup ? '/login' : '/signup'}>{signup ? 'Sign In' : 'Sign Up'}</Link>

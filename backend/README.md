@@ -27,6 +27,11 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 | LOG_LEVEL | `info` |
 | SIMULATION_INTERVAL_MS | Milliseconds between automatic starts, default `1800`, range 100–3000. |
 | SIMULATION_RESTART_MS | Delay to show a result, default `15000`, range 0–60000. |
+| AI_PROVIDER | AI provider name. Supported now: `gemini`; use `mock` for provider-free tests. |
+| GEMINI_API_KEY | Server-only Gemini API key. Never expose it to the frontend. |
+| GEMINI_MODEL | Gemini text model, default `gemini-2.5-flash`. |
+| AI_ENABLED | Set `true` to call Gemini; `false` uses deterministic/rule-based fallbacks. |
+| AI_TIMEOUT_MS | Gemini request timeout, default `10000`, range 500–30000. |
 
 Keep Neon's encoded credentials and channel binding parameter. Use `sslmode=verify-full` for both URLs. The configuration loader upgrades `sslmode=require` to `verify-full` in memory and checks that both URLs target the same endpoint and database. The CLI reads `DIRECT_URL` in `prisma.config.ts`. The runtime and seed use `DATABASE_URL`. The seed does not require a JWT secret. See [Prisma 7 PostgreSQL connection setup](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql).
 
@@ -62,6 +67,16 @@ At log level `info`, each committed ball reports `seq`, `runId`, `processingMs` 
 The configured Neon database passed Prisma validation and migration status with both migrations deployed. The disposable PGlite/PostgreSQL integration test passed rollback, competing writers, cross-cycle history, prediction settlement and backend-hydration recovery. All 24 backend tests, backend TypeScript build and ESLint, and frontend TypeScript/build and ESLint passed.
 
 An existing Neon smoke run produced 166 automatic-delivery write samples. The write median was 293.23 ms, P95 was 530.79 ms and the maximum was 5695.06 ms. The observed delivery interval had a median of 1.81 s, P95 of 1.89 s and maximum of 5.70 s. The maximum values include transient database/connection latency; normal automatic cadence stayed within the three-second target. Restart recovery resumed the persisted match revision and continued the existing live cycle.
+
+## Phase 5 AI verification
+
+Phase 5 uses the official `@google/genai` JavaScript SDK behind a modular `AIService`. Gemini can generate enhanced delivery commentary, match insights and grounded Ask the Match answers. The simulator and immediate commentary do not wait for AI: deliveries are persisted and broadcast first, then significant events are processed asynchronously.
+
+The configured Gemini key was tested directly and returned `API_KEY_INVALID`, so real provider verification is pending. `AI_ENABLED=false` remains the safe default for fallback. Mock/provider-free tests cover unavailable keys, deterministic insight generation and rule-based Ask answers.
+
+The Phase 5 migration adds AI metadata to existing commentary rows, plus `AIConversation` and `AIInsight` tables. It passed isolated PGlite/PostgreSQL migration testing and was deployed non-destructively to Neon; migration status is up to date.
+
+Post-migration Neon smoke testing produced 383 write samples with a median of 343.58 ms and P95 of 883.72 ms. The maximum was 3393.71 ms. Cadence was measured across 422 samples: median 1.82 s and P95 2.30 s. No AI request is allowed to affect the scoring or broadcast path.
 
 ## Startup diagnostics
 
@@ -106,11 +121,14 @@ JSON responses use `{data}` or `{error:{code,message}}`. Only the demo match is 
 | GET /api/matches/:id/leaderboard | public | Current-run rankings |
 | POST /api/matches/:id/chat | fan or admin | `{"message":"Great shot!"}` |
 | POST /api/matches/:id/ask | fan or admin | `{"question":"What is the score?"}` → scorecard answer |
+| GET /api/matches/:id/insights | public | Deterministic match statistics with optional AI explanation |
 | POST /api/matches/:id/simulate | admin | `{}` advances a ball, optional kind such as `"four"` |
 
 Prediction buckets are `0-5`, `6-10` and `11+`. The first available over is 1. After a delivery, only the following over can be picked. One submission per user, match, run, innings and over is enforced in PostgreSQL. A completed over, including a partial final over, awards ten points for a correct prediction. Unplayed overs earn no points.
 
 Connect with the browser WebSocket API to `ws://localhost:4000/ws?matchId=demo&since=0`. Messages use `{type,data}`. Expect `match:snapshot`, replayed `ball:update` events after the exclusive cursor, then live `ball:update`, `commentary:update`, `score:update`, `innings:complete` and `match:complete`. A fresh run starts with a snapshot. Deduplicate by sequence when consuming snapshots alongside events. Fan chat stores messages through HTTP. AI services and chat broadcasting are outside this transport.
+
+Asynchronous AI enhancements use `commentary:updated` with `runId`, `sequence`, revision and the enhanced delivery text. Insight responses use HTTP and include the match revision. AI updates never replace the authoritative score snapshot.
 
 The snapshot and socket replay contain the current cycle. Use the HTTP history endpoint to fill gaps across resets. Each event has the same integer in `seq` and `sequence`, a cycle identifier in `runId`, and the innings totals in `scoreAfter`. To reconstruct a run, pass its ordered deliveries to `replayDeliveries(runId, deliveries, previousRevision)`, where the starting revision is one less than the run's first sequence.
 

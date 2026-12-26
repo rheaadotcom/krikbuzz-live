@@ -37,6 +37,13 @@ test('signup, login, server roles and fan contracts', async t => {
       findMany: () => [{ user: account, result: { correct: true, points: 10 } }],
     },
     chatMessage: { create: ({ data }) => ({ ...data, id: randomUUID() }) },
+    aIConversation: {
+      findMany: async () => [],
+      createMany: () => ({ count: 2 }),
+    },
+    aIInsight: {
+      upsert: () => ({ id: randomUUID() }),
+    },
   }
   const server = createApp(matches, logger, 'http://localhost:5173', { db, config }).listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -75,7 +82,7 @@ test('signup, login, server roles and fan contracts', async t => {
   assert.equal(prediction.bucket, 'LOW')
   await post(path + 'predictions', pick, 409, token)
   assert.equal((await post(path + 'chat', { message: 'hello' }, 201, token)).author, 'Fan')
-  assert.equal((await post(path + 'ask', { question: 'score?' }, 200, token)).source, 'scorecard')
+  assert.equal((await post(path + 'ask', { question: 'score?' }, 200, token)).source, 'rule-based')
   assert.equal((await (await fetch(base + path + 'leaderboard')).json()).data[0].points, 10)
   account.role = 'admin'
   await post(path + 'simulate', { kind: 'four' }, 200, token)

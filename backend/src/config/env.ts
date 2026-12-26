@@ -36,6 +36,11 @@ const schema = database.extend({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   JWT_SECRET: z.string().trim().min(32),
   JWT_EXPIRES_IN: z.string().regex(/^[1-9]\d{0,5}[smhd]$/).default('1d'),
+  AI_PROVIDER: z.enum(['gemini', 'mock']).default('gemini'),
+  GEMINI_API_KEY: z.string().trim().optional(),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  AI_ENABLED: z.enum(['true', 'false']).transform(value => value === 'true').default('false'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(10000),
 })
 
 export class ConfigurationError extends Error {}

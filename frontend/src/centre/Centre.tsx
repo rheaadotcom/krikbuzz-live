@@ -10,7 +10,7 @@ import Scorecard from './Scorecard'
 import './centre.css'
 
 const Analytics = lazy(() => import('./Analytics'))
-const tabs = ['Overview', 'Scorecard', 'Analytics', 'Predictions', 'Leaderboard', 'Fan chat', 'Ask the Match'] as const
+const tabs = ['Overview', 'Scorecard', 'Analytics', 'Predictions', 'Leaderboard', 'Fan chat', 'Ask the Match', 'Match Intelligence'] as const
 type Section = typeof tabs[number]
 const timeIST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', timeStyle: 'medium' })
 
@@ -84,7 +84,7 @@ function Commentary({ match }: { match: LiveMatch }) {
             <div>{ball.overNumber - 1}.{ball.ballNumber}<strong>{deliveryLabel(ball)}</strong></div>
             <div><small>#{ball.sequence} · {timeIST.format(new Date(ball.occurredAt))} IST · {ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</small>
               <b>{ball.bowlerName} to {ball.batterName}</b>
-              <p>{ball.commentary}</p></div>
+              <p>{ball.commentary}{ball.aiEnhanced && <em> · AI enhanced</em>}</p></div>
           </li>)}
       </ol>}
   </section>

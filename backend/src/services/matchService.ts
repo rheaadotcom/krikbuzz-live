@@ -10,12 +10,14 @@ import type {
 import type { EventStore } from './eventStore.js'
 import { errorDetails } from '../utils/errors.js'
 import { applyDelivery, createDemoMatch, createNextOutcome, scorecardOvers } from './matchEngine.js'
+import { AIService } from './ai/aiService.js'
 
 export type MatchUpdate =
   | { type: 'delivery'; match: MatchState; delivery: BallDelivery }
   | { type: 'innings-complete'; match: MatchState }
   | { type: 'match-complete'; match: MatchState }
   | { type: 'reset'; match: MatchState }
+  | { type: 'commentary-updated'; match: MatchState; delivery: BallDelivery }
 
 type Listener = (update: MatchUpdate) => void
 
@@ -35,6 +37,7 @@ export class MatchService {
     private readonly intervalMs = 1_800,
     private readonly restartDelayMs = 15_000,
     private readonly random: () => number = Math.random,
+    private readonly ai?: AIService,
   ) {}
 
   get persistenceMode(): EventStore['mode'] {
@@ -158,6 +161,7 @@ export class MatchService {
       this.publish({ type: 'match-complete', match })
       this.scheduleRestart()
     }
+    if (this.ai) void this.enhanceCommentary(match, deliveryResult.delivery)
     const finished = performance.now()
     this.logger.info({
       seq: match.revision, runId: match.runId, automatic,
@@ -212,6 +216,32 @@ export class MatchService {
     this.state = next
     this.publish({ type: 'reset', match: structuredClone(next) })
     if (this.running) this.scheduleNextBall()
+  }
+
+  private async enhanceCommentary(match: MatchState, delivery: BallDelivery): Promise<void> {
+    if (!this.ai?.isAvailable) return
+    try {
+      const enhanced = await this.ai.commentary(match, delivery)
+      if (!enhanced) return
+      if (this.state.runId !== delivery.runId || this.state.revision < delivery.sequence) return
+      if (!await this.eventStore.updateCommentary?.(
+        delivery.matchId, delivery.runId, delivery.sequence, enhanced.text,
+        enhanced.provider, enhanced.model,
+      )) return
+      delivery.commentary = enhanced.text
+      delivery.aiEnhanced = true
+      const ball = this.state.deliveries.find(row => row.sequence === delivery.sequence)
+      if (ball) ball.commentary = enhanced.text
+      const entry = this.state.commentary.find(row => row.sequence === delivery.sequence)
+      if (entry) entry.text = enhanced.text
+      this.publish({
+        type: 'commentary-updated',
+        match: structuredClone(this.state),
+        delivery: structuredClone(delivery),
+      })
+    } catch (error) {
+      this.logger.error(errorDetails(error), 'AI commentary enhancement failed')
+    }
   }
 
   private publish(update: MatchUpdate): void {

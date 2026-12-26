@@ -87,6 +87,7 @@ export interface BallDelivery {
   wickets: number
   commentary: string
   occurredAt: string
+  aiEnhanced?: boolean
 }
 
 export interface CommentaryEntry {

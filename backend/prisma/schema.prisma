@@ -21,15 +21,16 @@ enum Bucket {
 }
 
 model User {
-  id           String        @id @default(uuid()) @db.Uuid
-  email        String        @unique @db.VarChar(254)
-  name         String        @db.VarChar(64)
-  passwordHash String        @db.Char(60)
-  role         Role          @default(fan)
-  predictions  Prediction[]
-  messages     ChatMessage[]
-  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  id              String           @id @default(uuid()) @db.Uuid
+  email           String           @unique @db.VarChar(254)
+  name            String           @db.VarChar(64)
+  passwordHash    String           @db.Char(60)
+  role            Role             @default(fan)
+  predictions     Prediction[]
+  messages        ChatMessage[]
+  aiConversations AIConversation[]
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
 }
 
 model Match {
@@ -158,10 +159,50 @@ model ChatMessage {
 }
 
 model Commentary {
-  id        String   @id
-  ballId    String   @unique
-  ball      Ball     @relation(fields: [ballId], references: [id])
-  text      String
+  id         String   @id
+  ballId     String   @unique
+  ball       Ball     @relation(fields: [ballId], references: [id])
+  text       String
+  aiEnhanced Boolean  @default(false)
+  aiProvider String?
+  aiModel    String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+}
+
+enum AIConversationRole {
+  user
+  assistant
+}
+
+model AIConversation {
+  id        String             @id @default(uuid()) @db.Uuid
+  userId    String             @db.Uuid
+  user      User               @relation(fields: [userId], references: [id])
+  matchId   String
+  runId     BigInt
+  revision  Int
+  role      AIConversationRole
+  text      String             @db.VarChar(4000)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, matchId, createdAt])
+  @@index([matchId, runId, revision])
+}
+
+model AIInsight {
+  id        String   @id @default(uuid()) @db.Uuid
+  matchId   String
+  runId     BigInt
+  revision  Int
+  kind      String
+  summary   String
+  payload   Json
+  provider  String?
+  model     String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([matchId, runId, revision, kind])
+  @@index([matchId, runId, revision])
 }

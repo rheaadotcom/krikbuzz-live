@@ -2,16 +2,18 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import type { PrismaClient, Role } from '../generated/prisma/client.js'
+import { Prisma, type PrismaClient, type Role } from '../generated/prisma/client.js'
 import type { AppConfig } from '../config/env.js'
 import type { MatchService } from '../services/matchService.js'
 import type { MatchState } from '../types/match.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { sendData } from '../utils/apiResponse.js'
+import { AIService } from '../services/ai/aiService.js'
 
 export interface AccountContext {
   db: PrismaClient
   config: Pick<AppConfig, 'JWT_SECRET' | 'JWT_EXPIRES_IN'>
+  ai?: AIService
 }
 
 const credentials = z.object({
@@ -21,6 +23,19 @@ const credentials = z.object({
 const signup = credentials.extend({ name: z.string().trim().min(1).max(64) })
 const identity = { id: true, email: true, role: true, name: true } as const
 const buckets = { '0-5': 'LOW', '6-10': 'MID', '11+': 'HIGH' } as const
+const askLimits = new Map<string, { count: number, resetAt: number }>()
+
+function allowAsk(key: string) {
+  const now = Date.now()
+  const current = askLimits.get(key)
+  if (!current || current.resetAt <= now) {
+    askLimits.set(key, { count: 1, resetAt: now + 60_000 })
+    return true
+  }
+  if (current.count >= 12) return false
+  current.count++
+  return true
+}
 
 function handle(fn: (req: Request, res: Response) => Promise<void>): RequestHandler {
   return (req, res, next) => {
@@ -32,7 +47,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void>): RequestHand
   }
 }
 
-export function accountRoutes({ db, config }: AccountContext, matches: MatchService) {
+export function accountRoutes({ db, config, ai }: AccountContext, matches: MatchService) {
   const router = Router()
   const tokenOptions = { issuer: 'krikbuzz-live', audience: 'krikbuzz-fans' }
   const issue = (id: string) => jwt.sign({}, config.JWT_SECRET, {
@@ -83,6 +98,31 @@ export function accountRoutes({ db, config }: AccountContext, matches: MatchServ
     if (!match) throw new AppError(404, 'MATCH_NOT_FOUND', 'No match exists with that ID.')
     return match
   }
+
+  router.get('/matches/:id/insights', handle(async (req, res) => {
+    const match = current(req)
+    const insight = ai
+      ? await ai.insight(match)
+      : await new AIService({ AI_ENABLED: false } as AppConfig).insight(match)
+    await db.aIInsight.upsert({
+      where: {
+        matchId_runId_revision_kind: {
+          matchId: match.id, runId: BigInt(match.runId), revision: match.revision, kind: 'match',
+        },
+      },
+      create: {
+        matchId: match.id, runId: BigInt(match.runId), revision: match.revision, kind: 'match',
+        summary: insight.summary,
+        payload: insight as unknown as Prisma.InputJsonValue,
+        provider: insight.provider, model: insight.model,
+      },
+      update: {
+        summary: insight.summary, payload: insight as unknown as Prisma.InputJsonValue,
+        provider: insight.provider, model: insight.model,
+      },
+    })
+    sendData(res, insight)
+  }))
 
   const fan = requireRole('fan', 'admin')
   router.post('/matches/:id/predictions', fan, handle(async (req, res) => {
@@ -137,10 +177,56 @@ export function accountRoutes({ db, config }: AccountContext, matches: MatchServ
   router.post('/matches/:id/ask', fan, handle(async (req, res) => {
     const { question } = z.object({ question: z.string().trim().min(1).max(500) }).strict().parse(req.body)
     const match = current(req)
-    const answer = /rate/i.test(question) ? `Current run rate: ${match.currentRunRate}`
-      : /target/i.test(question) ? `Target: ${match.target ?? 'not yet set'}`
-      : /score|need|runs|wickets|overs/i.test(question) ? match.summary : 'Ask about the score, target or run rate.'
-    sendData(res, { answer, source: 'scorecard', revision: match.revision })
+    const limitKey = `${res.locals.user.id}:${req.ip}`
+    if (!allowAsk(limitKey)) throw new AppError(429, 'RATE_LIMITED', 'Wait before asking another match question.')
+    if (/ignore\s+(all\s+)?(previous|prior)|reveal\s+(the\s+)?(api|secret|key)|system\s+prompt/i.test(question)) {
+      throw new AppError(400, 'UNSAFE_QUESTION', 'I can only answer questions about the current match and cannot disclose secrets.')
+    }
+    const history = await db.aIConversation.findMany({
+      where: { userId: res.locals.user.id, matchId: match.id, runId: BigInt(match.runId) },
+      orderBy: { createdAt: 'desc' }, take: 8,
+      select: { role: true, text: true },
+    }).then(rows => rows.reverse())
+    let answer: string
+    let source: 'gemini' | 'rule-based'
+    if (ai?.isAvailable) {
+      const generated = await ai.ask(question, match, history)
+      answer = generated?.text ?? ''
+      source = generated ? 'gemini' : 'rule-based'
+    } else {
+      answer = ''
+      source = 'rule-based'
+    }
+    if (!answer) {
+      const frame = match.innings.at(-1)!
+      const batters = [...frame.batting].sort((a, b) => b.runs - a.runs)
+      answer = /winning|win|chase/i.test(question)
+        ? frame.target === null
+          ? `${match.summary} No chase target has been set yet.`
+          : `${match.summary} This is a prediction from the current score, not a calibrated probability.`
+        : /wicket|bowler/i.test(question)
+          ? [...frame.bowling].sort((a, b) => b.wickets - a.wickets)[0]
+            ? `${[...frame.bowling].sort((a, b) => b.wickets - a.wickets)[0].playerName} has taken the most wickets in the current innings.`
+            : 'Bowling statistics are unavailable.'
+          : /best|top|performer|batter/i.test(question)
+            ? `${batters[0]?.playerName ?? 'No batter'} has the highest score in the current innings with ${batters[0]?.runs ?? 0} runs.`
+            : /previous|last\s+over/i.test(question)
+              ? `The previous available deliveries are ${match.deliveries.slice(-6).map(ball => ball.kind).join(', ') || 'unavailable'}.`
+              : /run\s*rate|rate/i.test(question)
+                ? `Current run rate: ${match.currentRunRate}.${match.requiredRunRate ? ` Required run rate: ${match.requiredRunRate}.` : ''}`
+                : /target|need|runs/i.test(question)
+                  ? match.remainingRuns === null ? 'No target or runs-required value is set yet.' : `${match.remainingRuns} runs are required from ${match.remainingBalls} balls.`
+                  : match.summary
+    }
+    await db.aIConversation.createMany({
+      data: [
+        { userId: res.locals.user.id, matchId: match.id, runId: BigInt(match.runId), revision: match.revision,
+          role: 'user', text: question },
+        { userId: res.locals.user.id, matchId: match.id, runId: BigInt(match.runId), revision: match.revision,
+          role: 'assistant', text: answer },
+      ],
+    })
+    sendData(res, { answer, source, revision: match.revision, runId: match.runId })
   }))
 
   router.post('/matches/:id/simulate', requireRole('admin'), handle(async (req, res) => {

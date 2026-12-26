@@ -31,6 +31,14 @@ export function createSocketServer(server: Server, matches: MatchService, logger
         send('ball:update', update.delivery)
         send('commentary:update', update.match.commentary.at(-1))
         send('score:update', update.match)
+      } else if (update.type === 'commentary-updated') {
+        send('commentary:updated', {
+          runId: update.delivery.runId,
+          revision: update.delivery.sequence,
+          sequence: update.delivery.sequence,
+          commentary: update.delivery.commentary,
+          delivery: update.delivery,
+        })
       } else {
         send(update.type === 'reset' ? 'match:snapshot' :
           update.type === 'innings-complete' ? 'innings:complete' : 'match:complete', update.match)

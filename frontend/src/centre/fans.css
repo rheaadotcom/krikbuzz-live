@@ -57,6 +57,7 @@
 .fan-log>div {padding:12px 0;border-top:var(--line)}
 .fan-log b {display:block;margin-bottom:4px;color:var(--paper);font:700 15px var(--stat)}
 .fan-log small {display:flex;align-items:center;gap:4px;color:var(--accent);margin-top:8px}
+.ai-insight small {display:block;color:var(--accent);margin-top:14px}
 @media(max-width:800px) {
   .fan-panel {grid-template-columns:minmax(0,1fr)}
   .fan-panel>div+div {border-left:0;border-top:var(--line)}

@@ -42,6 +42,7 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
       ('old2','legacy',1,1,2,1,1,'wicket','a','b',0,0,0,true,1,now(),now(),now());
   `)
   await engine.exec(await migration('20261226010000_delivery_score'))
+  await engine.exec(await migration('20261226190000_phase5_ai'))
   await prepareDatabase(db, logger)
   const old = await db.ball.findUniqueOrThrow({ where: { id: 'old2' } })
   assert.deepEqual(old.scoreAfter, { runs: 1, legalBalls: 1, wickets: 1 })
