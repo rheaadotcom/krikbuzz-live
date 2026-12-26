@@ -79,7 +79,13 @@ To check the fallback, enable reduced motion in browser emulation and reload the
 
 ## Integration status
 
-The API supports authentication, predictions, scoring and chat storage. Practice picks and chat remain local previews. The assistant gives rule-based answers.
+The API supports authentication, real predictions, scoring, fan chat, moderation and match intelligence. The match centre receives prediction windows, settlements, leaderboard updates and approved chat messages through WebSockets. The account route shows an authenticated fan profile and sign-out.
+
+## Phase 6 fan features
+
+The Predictions tab submits one server-authoritative pick per next over, shows a live countdown and displays saved history. The Leaderboard tab switches between the current match and global rankings. The Fan chat tab loads approved history, adds an authenticated composer, emoji controls, report feedback and WebSocket delivery. The account route displays initials, rank, points, accuracy, streak and prediction totals.
+
+Browser verification screenshots: [desktop predictions](../previews/phase6/predictions-desktop.png), [desktop leaderboard](../previews/phase6/leaderboard-desktop.png), [mobile chat](../previews/phase6/chat-mobile.png), [desktop profile](../previews/phase6/profile-desktop.png).
 
 ## Phase 1.5 visual audit
 

@@ -14,6 +14,19 @@ enum Role {
   admin
 }
 
+enum PredictionStatus {
+  pending
+  settled
+  cancelled
+}
+
+enum ChatModerationStatus {
+  pending
+  approved
+  rejected
+  held
+}
+
 enum Bucket {
   LOW  @map("0-5")
   MID  @map("6-10")
@@ -21,16 +34,18 @@ enum Bucket {
 }
 
 model User {
-  id              String           @id @default(uuid()) @db.Uuid
-  email           String           @unique @db.VarChar(254)
-  name            String           @db.VarChar(64)
-  passwordHash    String           @db.Char(60)
-  role            Role             @default(fan)
-  predictions     Prediction[]
-  messages        ChatMessage[]
-  aiConversations AIConversation[]
-  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  id               String            @id @default(uuid()) @db.Uuid
+  email            String            @unique @db.VarChar(254)
+  name             String            @db.VarChar(64)
+  passwordHash     String            @db.Char(60)
+  role             Role              @default(fan)
+  predictions      Prediction[]
+  messages         ChatMessage[]
+  aiConversations  AIConversation[]
+  chatReports      ChatReport[]
+  chatRestrictions ChatRestriction[]
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
 }
 
 model Match {
@@ -126,6 +141,7 @@ model Prediction {
   frame     Innings           @relation(fields: [matchId, runId, innings], references: [matchId, runId, number])
   over      Int
   bucket    Bucket
+  status    PredictionStatus  @default(pending)
   result    PredictionResult?
   createdAt DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt DateTime          @updatedAt @db.Timestamptz(3)
@@ -145,17 +161,47 @@ model PredictionResult {
 }
 
 model ChatMessage {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  user      User     @relation(fields: [userId], references: [id])
-  matchId   String
-  match     Match    @relation(fields: [matchId], references: [id])
-  message   String   @db.VarChar(500)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  id               String               @id @default(uuid()) @db.Uuid
+  userId           String               @db.Uuid
+  user             User                 @relation(fields: [userId], references: [id])
+  matchId          String
+  match            Match                @relation(fields: [matchId], references: [id])
+  message          String               @db.VarChar(500)
+  status           ChatModerationStatus @default(pending)
+  moderationReason String?
+  moderatedAt      DateTime?            @db.Timestamptz(3)
+  moderatedBy      String?
+  reports          ChatReport[]
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
 
   @@index([matchId, createdAt])
   @@index([userId, createdAt])
+}
+
+model ChatReport {
+  id         String      @id @default(uuid()) @db.Uuid
+  messageId  String      @db.Uuid
+  message    ChatMessage @relation(fields: [messageId], references: [id])
+  reporterId String      @db.Uuid
+  reporter   User        @relation(fields: [reporterId], references: [id])
+  reason     String      @db.VarChar(240)
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([messageId, reporterId])
+  @@index([messageId, createdAt])
+}
+
+model ChatRestriction {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id])
+  reason    String   @db.VarChar(500)
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdBy String
+
+  @@index([userId, expiresAt])
 }
 
 model Commentary {

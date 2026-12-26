@@ -23,6 +23,7 @@ function Logo() {
 
 function Header() {
   const [open, setOpen] = useState(false)
+  const [signedIn] = useState(() => Boolean(localStorage.getItem('krikbuzz_token')))
   const menu = useRef<HTMLButtonElement>(null)
   return <header onKeyDown={event => {
     if (open && event.key === 'Escape') {
@@ -45,10 +46,10 @@ function Header() {
           {path === '/matches' && <span className="live-dot" aria-hidden="true"/>}
           {path === '/ask' && <Sparkles size={16}/>} {label}
         </NavLink>)}
-        <Link className="mobile-login" to="/login">Sign In</Link>
+        <Link className="mobile-login" to={signedIn ? '/account' : '/login'}>{signedIn ? 'Your Account' : 'Sign In'}</Link>
       </nav>
       <div className="flex items-center gap-7">
-        <Link className="login" to="/login">Sign In</Link>
+        <Link className="login" to={signedIn ? '/account' : '/login'}>{signedIn ? 'Your Account' : 'Sign In'}</Link>
         <Link className="button primary compact" to="/match/demo">Enter Match <ArrowUpRight size={18}/></Link>
       </div>
     </div>
@@ -100,7 +101,9 @@ function Site() {
       <Suspense fallback={<div role="status" className="frame inner">Loading…</div>}>
       <Routes>
         <Route path="/" element={<Home/>}/>
-        <Route path="/match/demo" element={<Centre/>}/>
+        <Route path="/match/demo" element={<Centre key="match" />}/>
+        <Route path="/predictions" element={<Centre key="predictions" initialSection="Predictions"/>}/>
+        <Route path="/leaderboard" element={<Centre key="leaderboard" initialSection="Leaderboard"/>}/>
         <Route path="*" element={<SecondaryPage key={pathname}/>}/>
       </Routes>
       </Suspense>

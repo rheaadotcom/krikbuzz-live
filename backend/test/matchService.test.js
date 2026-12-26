@@ -81,7 +81,7 @@ test('a manual advance cannot overlap a tick, and a failed tick retries without 
   release()
   await published
   await game.stop()
-  assert.deepEqual(events.map(event => event.delivery.sequence), [1])
+  assert.deepEqual(events.filter(event => event.type === 'delivery').map(event => event.delivery.sequence), [1])
   assert.equal(store.deliveries[0].kind, 'dot')
 })
 

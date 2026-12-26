@@ -20,5 +20,8 @@ export interface AskMatchProvider {
 }
 
 export interface ChatModerationProvider {
-  moderate(message: string): Promise<{ allowed: boolean; reason?: string }>
+  moderate(message: string): Promise<{
+    decision: 'approve' | 'reject' | 'hold'
+    reason: string
+  }>
 }

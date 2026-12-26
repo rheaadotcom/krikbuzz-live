@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createMatchClient } from './contract'
+import type { RealtimeEvent } from './contract'
 import { LiveMatchContext } from './LiveMatchContext'
 import { latestSnapshot } from './match'
 import type { ConnectionState, LiveMatch } from './types'
@@ -14,6 +15,7 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
   const [match, setMatch] = useState<LiveMatch | null>(null)
   const [connection, setConnection] = useState<ConnectionState>('connecting')
   const [error, setError] = useState<string | null>(null)
+  const [events, setEvents] = useState<RealtimeEvent[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -68,17 +70,18 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
       stream.onmessage = event => {
         if (signal.aborted || stream !== socket) return
         try {
-          const { type, data } = JSON.parse(event.data)
+          const { type, data } = JSON.parse(event.data) as { type: string; data: unknown }
           if (['match:snapshot', 'score:update', 'innings:complete', 'match:complete'].includes(type)) {
             // The server sends an authoritative current-run snapshot on every commit.
             // Replayed ball:update messages are already included in that snapshot.
-            accept(data)
+            accept(data as LiveMatch)
             setConnection('connected')
             setError(null)
             delay = 1000
             armWatchdog()
           } else if (type === 'commentary:updated' && current) {
-            const delivery = data.delivery
+            const commentary = data as { delivery?: LiveMatch['deliveries'][number] }
+            const delivery = commentary.delivery
             if (!delivery?.sequence) return
             const updated: LiveMatch = {
               ...current,
@@ -88,6 +91,15 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
             }
             current = updated
             setMatch(updated)
+            setConnection('connected')
+            setError(null)
+            armWatchdog()
+          } else if ([
+            'prediction:window', 'prediction:settled', 'leaderboard:updated', 'chat:message', 'chat:moderation',
+          ].includes(type)) {
+            const id = Date.now() + Math.random()
+            const realtime = { id, type, data } as RealtimeEvent
+            setEvents(previous => [...previous.slice(-99), realtime])
             setConnection('connected')
             setError(null)
             armWatchdog()
@@ -123,7 +135,7 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
     }
   }, [matchId])
 
-  return <LiveMatchContext.Provider value={{ match, connection, error }}>
+  return <LiveMatchContext.Provider value={{ match, connection, error, events }}>
     {children}
   </LiveMatchContext.Provider>
 }

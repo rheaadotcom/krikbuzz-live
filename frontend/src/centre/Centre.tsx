@@ -90,9 +90,9 @@ function Commentary({ match }: { match: LiveMatch }) {
   </section>
 }
 
-export default function Centre() {
+export default function Centre({ initialSection = 'Overview' }: { initialSection?: Section }) {
   const { match, connection } = useLiveMatch()
-  const [section, setSection] = useState<Section>('Overview')
+  const [section, setSection] = useState<Section>(initialSection)
   const fanSection = section === 'Overview' || section === 'Scorecard' || section === 'Analytics' ? null : section
   const Status = connection === 'connected' ? Radio : connection === 'offline' ? Unplug : RefreshCw
   const status = !match ? '' : match.status === 'complete' ? 'Final' : match.inningsNumber === 1 ? '1st innings' : '2nd innings'

@@ -20,11 +20,24 @@ function settleOver(match: MatchState, ball: BallDelivery) {
     d.innings === ball.innings && d.overNumber === ball.overNumber ? sum + d.totalRuns : sum, 0)
   const bucket = runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+'
   return Prisma.sql`
-    INSERT INTO "PredictionResult" ("predictionId", "actualRuns", correct, points, "updatedAt")
-    SELECT id, ${runs}, bucket::text = ${bucket},
-      CASE WHEN bucket::text = ${bucket} THEN 10 ELSE 0 END, now()
-    FROM "Prediction" WHERE "matchId" = ${match.id} AND "runId" = ${BigInt(match.runId)}
-      AND innings = ${ball.innings} AND "over" = ${ball.overNumber}
+    WITH eligible AS (
+      SELECT id, bucket FROM "Prediction"
+      WHERE "matchId" = ${match.id} AND "runId" = ${BigInt(match.runId)}
+        AND innings = ${ball.innings} AND "over" = ${ball.overNumber} AND status = 'pending'
+      FOR UPDATE
+    ), results AS (
+      INSERT INTO "PredictionResult" ("predictionId", "actualRuns", correct, points, "updatedAt")
+      SELECT id, ${runs}, bucket::text = ${bucket},
+        CASE WHEN bucket::text = ${bucket} THEN 10 ELSE 0 END, now()
+      FROM eligible
+      ON CONFLICT ("predictionId") DO NOTHING
+      RETURNING "predictionId"
+    ), settled AS (
+      UPDATE "Prediction" SET status = 'settled', "updatedAt" = now()
+      WHERE id IN (SELECT id FROM eligible) AND status = 'pending'
+      RETURNING id
+    )
+    SELECT count(*) FROM settled
   `
 }
 
@@ -103,6 +116,10 @@ export class PrismaEventStore implements EventStore {
 
   async reset(match: MatchState, previousRun: number) {
     await this.db.$transaction(async tx => {
+      await tx.prediction.updateMany({
+        where: { matchId: match.id, runId: BigInt(previousRun), status: 'pending' },
+        data: { status: 'cancelled' },
+      })
       await tx.match.update({
         where: { id: match.id, runId: BigInt(previousRun), status: 'complete' }, data: matchData(match),
         select: { id: true },
@@ -117,13 +134,6 @@ export class PrismaEventStore implements EventStore {
     const frames = match.innings.slice(ball.innings - 1).map(frame => ({ number: frame.number, ...inningsData(frame) }))
     const closing = innings.completed || (ball.legal && ball.ballNumber === 6)
     const settlement = closing ? settleOver(match, ball) : null
-    const previous = match.deliveries.at(-2)
-    // The prediction endpoint locks the match and accepts only unstarted overs.
-    // Once any delivery in this over has committed, the set of picks is final.
-    const locked = previous?.innings === ball.innings && previous.overNumber === ball.overNumber
-    const settleNow = settlement && locked
-      ? Prisma.sql`, settled AS (${settlement} AND EXISTS (SELECT FROM advanced))`
-      : Prisma.empty
     // The revision predicate guarantees that the stored arrays are the exact
     // prefix of this cycle. Append in PostgreSQL instead of uploading them again.
     const score = { ...match, deliveries: undefined, commentary: undefined }
@@ -161,7 +171,7 @@ export class PrismaEventStore implements EventStore {
           ${ball.extras}, ${ball.totalRuns}, ${ball.legal}, ${ball.wickets},
           ${JSON.stringify(ball.scoreAfter)}::jsonb, ${new Date(ball.occurredAt)}, now()
         FROM advanced a RETURNING id
-      ) ${settleNow}
+      )
       INSERT INTO "Commentary" (id, "ballId", text, "updatedAt")
       SELECT id, id, ${ball.commentary}, now() FROM delivery
     `
@@ -170,15 +180,21 @@ export class PrismaEventStore implements EventStore {
         throw Object.assign(new Error('Stale match revision'), { code: 'P2025' })
       }
     }
-    if (!settlement || locked) {
-      await write(this.db)
-    } else {
-      // A first-ball finish can race the last valid pick. A fresh READ COMMITTED
-      // snapshot after the UPDATE sees a pick that committed while it waited.
+    if (settlement || match.status === 'complete') {
+      // The prediction route serializes against the Match update. A fresh statement
+      // snapshot inside this transaction sees any pick committed before the ball.
       await this.db.$transaction(async tx => {
         await write(tx)
-        await tx.$executeRaw(settlement)
+        if (settlement) await tx.$executeRaw(settlement)
+        if (match.status === 'complete') {
+          await tx.prediction.updateMany({
+            where: { matchId: match.id, runId, status: 'pending' },
+            data: { status: 'cancelled' },
+          })
+        }
       })
+    } else {
+      await write(this.db)
     }
     this.upgradeSnapshot = false
   }

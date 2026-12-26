@@ -39,6 +39,17 @@ export function createSocketServer(server: Server, matches: MatchService, logger
           commentary: update.delivery.commentary,
           delivery: update.delivery,
         })
+      } else if (update.type === 'prediction-window' || update.type === 'prediction-settled' ||
+        update.type === 'leaderboard-updated' || update.type === 'chat-message' ||
+        update.type === 'chat-moderation') {
+        const eventNames = {
+          'prediction-window': 'prediction:window',
+          'prediction-settled': 'prediction:settled',
+          'leaderboard-updated': 'leaderboard:updated',
+          'chat-message': 'chat:message',
+          'chat-moderation': 'chat:moderation',
+        } as const
+        send(eventNames[update.type], update.data)
       } else {
         send(update.type === 'reset' ? 'match:snapshot' :
           update.type === 'innings-complete' ? 'innings:complete' : 'match:complete', update.match)

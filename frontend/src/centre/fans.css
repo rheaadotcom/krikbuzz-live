@@ -68,3 +68,90 @@
   .fan-panel th,.fan-panel td {padding:12px 2px}
   .fan-panel thead th {font-size:10px}
 }
+
+.fan-panel {border-radius:var(--radius);box-shadow:0 12px 32px color-mix(in srgb,var(--ink) 32%,transparent)}
+.fan-panel h2 {max-width:100%;margin:0 0 16px}
+.fan-panel h3 {max-width:100%;text-wrap:balance}
+.fan-panel>div+div {background:linear-gradient(140deg,var(--raised),color-mix(in srgb,var(--surface) 72%,var(--ink)))}
+.fan-panel .fan-kicker {margin-bottom:20px}
+.fan-table-scroll {max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.fan-table-scroll table {min-width:440px}
+.fan-panel .button {width:fit-content}
+.fan-panel .button:focus-visible,.fan-panel button:focus-visible,.fan-panel a:focus-visible {outline-offset:3px}
+.fan-pagination {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;color:var(--muted);font-size:12px}
+.fan-pagination .fan-link {width:auto;min-height:38px;border:0;padding:6px 8px}
+.fan-pagination .fan-link:disabled {opacity:.5}
+.fan-inline-link {color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.fan-muted {font-size:12px}
+.fan-state {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.prediction-window-title {display:flex;align-items:center;justify-content:space-between;gap:16px}
+.prediction-window-title .fan-kicker {margin:0 0 8px;color:var(--muted)}
+.fan-countdown {display:grid;place-items:center;flex:none;width:52px;height:52px;border:1px solid var(--accent);border-radius:50%;color:var(--accent);font:700 15px var(--stat)}
+.predictions-panel .fan-buckets {margin:20px 0}
+.fan-submitted {display:flex;align-items:center;gap:8px;color:var(--accent)!important}
+.fan-feedback {min-height:20px}
+.fan-filter {display:flex;gap:8px;margin:18px 0}
+.fan-filter button {min-height:40px;padding:8px 14px;border:1px solid var(--control-border);border-radius:var(--radius);font:600 13px var(--stat)}
+.fan-filter button[aria-pressed=true] {border-color:var(--accent);background:var(--accent);color:var(--ink)}
+.fan-podium {display:grid;gap:0;margin:20px 0 0;padding:0;list-style:none;border-top:var(--line)}
+.fan-podium li {display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;padding:15px 4px;border-bottom:var(--line)}
+.fan-podium li:first-child {color:var(--accent)}
+.podium-rank {font:800 21px var(--sport)}
+.podium-name {overflow:hidden;text-overflow:ellipsis;font-weight:650}
+.fan-podium strong {font:700 18px var(--stat);white-space:nowrap}
+.fan-podium small {font-size:11px;color:var(--muted)}
+.fan-panel tr.fan-top-row {color:var(--accent)}
+.chat-panel>div:first-child {display:flex;flex-direction:column;min-height:420px}
+.fan-chat-connection {display:flex;align-items:center;gap:8px;margin:0 0 8px!important;font-size:12px!important}
+.fan-chat-connection span {width:8px;height:8px;border-radius:50%;background:var(--error)}
+.fan-chat-connection[data-connected=true] span {background:var(--live);box-shadow:0 0 12px color-mix(in srgb,var(--live) 45%,transparent)}
+.fan-chat-empty {display:grid;place-items:center;min-height:170px;text-align:center}
+.fan-log {flex:1;min-height:250px;max-height:430px;padding-right:4px}
+.fan-log .fan-message {display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:11px;padding:14px 0;border-top:var(--line)}
+.fan-message[data-pending=true] {opacity:.75}
+.fan-avatar {display:grid;place-items:center;width:34px;height:34px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:50%;background:var(--ink);color:var(--accent);font:700 12px var(--stat)}
+.fan-message-body {min-width:0}
+.fan-message-meta {display:flex;align-items:baseline;gap:9px}
+.fan-message-meta b {margin:0;color:var(--paper)}
+.fan-message-meta time {color:var(--muted);font-size:11px}
+.fan-message-body>p {margin:5px 0 0;color:var(--paper);font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.fan-pending-label,.fan-reported {color:var(--accent);font-size:11px}
+.fan-report {align-self:center;color:var(--muted);font-size:11px;text-decoration:underline;text-underline-offset:3px}
+.fan-report:hover {color:var(--accent)}
+.fan-composer {display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px!important;margin-top:14px!important;padding-top:12px;border-top:var(--line)}
+.fan-composer input {min-height:48px}
+.fan-composer-actions {display:flex;align-items:center;gap:8px}
+.fan-composer-actions>.button {width:48px;min-width:48px}
+.fan-emoji-set {display:flex;gap:3px}
+.fan-emoji-set button {display:grid;place-items:center;width:34px;height:38px;border-radius:var(--radius);font-size:18px}
+.fan-emoji-set button:hover:enabled {background:var(--raised)}
+.fan-composer-note {min-height:18px;margin:7px 0 0!important;font-size:11px!important}
+.fan-signin-prompt {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px;padding:14px;border:var(--line);background:var(--ink)}
+.fan-signin-prompt svg {color:var(--accent);flex:none}
+.fan-signin-prompt p {flex:1;margin:0;min-width:180px}
+.fan-offline {color:var(--error)!important}
+
+@media(max-width:800px) {
+  .fan-panel>div+div {background:var(--raised)}
+  .chat-panel>div:first-child {min-height:0}
+  .fan-log {min-height:180px;max-height:360px}
+}
+@media(max-width:480px) {
+  .fan-panel {font-size:13px}
+  .fan-panel>div {padding:18px 15px}
+  .fan-panel .fan-kicker {gap:8px;font-size:11px}
+  .predictions-panel .fan-buckets {gap:6px}
+  .predictions-panel .fan-buckets button {min-height:56px;font-size:17px}
+  .fan-table-scroll table {min-width:490px}
+  .leaderboard-panel .fan-table-scroll table {min-width:560px}
+  .fan-podium li {grid-template-columns:34px minmax(0,1fr) auto;gap:7px}
+  .fan-countdown {width:46px;height:46px}
+  .fan-emoji-set {gap:0}
+  .fan-emoji-set button {width:27px;font-size:16px}
+  .fan-composer-actions {gap:4px}
+  .fan-composer-actions>.button {width:42px;min-width:42px}
+  .fan-log .fan-message {grid-template-columns:30px minmax(0,1fr) auto;gap:8px}
+  .fan-avatar {width:28px;height:28px;font-size:10px}
+  .fan-message-meta {flex-wrap:wrap;gap:4px 8px}
+  .fan-report {font-size:10px}
+}

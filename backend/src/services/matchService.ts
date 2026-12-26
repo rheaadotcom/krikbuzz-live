@@ -18,6 +18,8 @@ export type MatchUpdate =
   | { type: 'match-complete'; match: MatchState }
   | { type: 'reset'; match: MatchState }
   | { type: 'commentary-updated'; match: MatchState; delivery: BallDelivery }
+  | { type: 'prediction-window' | 'prediction-settled' | 'leaderboard-updated' | 'chat-message' | 'chat-moderation';
+      match: MatchState; data: unknown }
 
 type Listener = (update: MatchUpdate) => void
 
@@ -25,6 +27,7 @@ export class MatchService {
   private state = createDemoMatch()
   private readonly listeners = new Set<Listener>()
   private interval: NodeJS.Timeout | undefined
+  private nextDeliveryAt: number | undefined
   private restartTimer: NodeJS.Timeout | undefined
   private running = false
   private advancing?: Promise<BallDelivery | null>
@@ -48,6 +51,10 @@ export class MatchService {
     return this.running
   }
 
+  predictionSecondsLeft(): number {
+    return Math.max(0, Math.ceil(((this.nextDeliveryAt ?? Date.now() + this.intervalMs) - Date.now()) / 1000))
+  }
+
   async initialize(): Promise<void> {
     this.state = await this.eventStore.initialize(structuredClone(this.state))
   }
@@ -64,6 +71,7 @@ export class MatchService {
     if (this.interval) clearTimeout(this.interval)
     if (this.restartTimer) clearTimeout(this.restartTimer)
     this.interval = undefined
+    this.nextDeliveryAt = undefined
     this.restartTimer = undefined
     await Promise.allSettled([this.advancing, this.resetting])
   }
@@ -108,6 +116,13 @@ export class MatchService {
     return this.eventStore.history(id, since)
   }
 
+  publish(type: Extract<MatchUpdate['type'],
+    'prediction-window' | 'prediction-settled' | 'leaderboard-updated' | 'chat-message' | 'chat-moderation'>,
+  data: unknown, matchId = this.state.id): void {
+    if (matchId !== this.state.id) return
+    this.publishUpdate({ type, match: structuredClone(this.state), data })
+  }
+
   getCommentary(id: string): CommentaryEntry[] | null {
     if (id !== this.state.id) return null
     return structuredClone(this.state.commentary)
@@ -129,7 +144,7 @@ export class MatchService {
     if (saved.revision === this.state.revision && saved.runId === this.state.runId) return false
     this.state = saved
     this.following = true
-    this.publish({ type: 'reset', match: structuredClone(saved) })
+    this.publishUpdate({ type: 'reset', match: structuredClone(saved) })
     if (saved.status === 'complete') this.scheduleRestart()
     else this.scheduleNextBall()
     return true
@@ -155,10 +170,39 @@ export class MatchService {
     const committed = performance.now()
     this.state = next
     const match = structuredClone(next)
-    this.publish({ type: 'delivery', match, delivery: deliveryResult.delivery })
-    if (deliveryResult.inningsCompleted) this.publish({ type: 'innings-complete', match })
+    this.publishUpdate({ type: 'delivery', match, delivery: deliveryResult.delivery })
+    const frame = match.innings.at(-1)!
+    const last = match.deliveries.at(-1)
+    const startedOver = last?.innings === frame.number ? last.overNumber : 0
+    const eligibleOver = startedOver + 1
+    const windowLocked = match.status !== 'live' || eligibleOver > 20
+    this.publishUpdate({
+      type: 'prediction-window', match,
+      data: {
+        over: windowLocked ? null : eligibleOver,
+        eligibleOver: windowLocked ? null : eligibleOver,
+        runId: match.runId, innings: frame.number, status: windowLocked ? match.status : 'open',
+        secondsLeft: windowLocked ? 0 : this.predictionSecondsLeft(),
+        locked: windowLocked, options: ['0-5', '6-10', '11+'],
+      },
+    })
+    if (deliveryResult.inningsCompleted) this.publishUpdate({ type: 'innings-complete', match })
+    if (deliveryResult.delivery.legal && deliveryResult.delivery.ballNumber === 6 || deliveryResult.inningsCompleted) {
+      const delivery = deliveryResult.delivery
+      const overRuns = match.deliveries.filter(ball =>
+        ball.innings === delivery.innings && ball.overNumber === delivery.overNumber,
+      ).reduce((sum, ball) => sum + ball.totalRuns, 0)
+      this.publishUpdate({
+        type: 'prediction-settled', match,
+        data: {
+          runId: match.runId, innings: delivery.innings, over: delivery.overNumber,
+          actualRuns: overRuns, bucket: overRuns <= 5 ? '0-5' : overRuns <= 10 ? '6-10' : '11+',
+        },
+      })
+      this.publishUpdate({ type: 'leaderboard-updated', match, data: { runId: match.runId } })
+    }
     if (deliveryResult.matchCompleted) {
-      this.publish({ type: 'match-complete', match })
+      this.publishUpdate({ type: 'match-complete', match })
       this.scheduleRestart()
     }
     if (this.ai) void this.enhanceCommentary(match, deliveryResult.delivery)
@@ -176,6 +220,7 @@ export class MatchService {
     if (!this.running || this.interval || this.state.status !== 'live') return
     this.interval = setTimeout(async () => {
       this.interval = undefined
+      this.nextDeliveryAt = undefined
       if (!this.running || this.state.status !== 'live') return
       const started = performance.now()
       try {
@@ -187,11 +232,13 @@ export class MatchService {
         this.scheduleNextBall()
       }
     }, delay)
+    this.nextDeliveryAt = Date.now() + delay
   }
 
   private scheduleRestart(): void {
     if (this.interval) clearTimeout(this.interval)
     this.interval = undefined
+    this.nextDeliveryAt = undefined
     if (!this.running || this.restartTimer) return
     this.restartTimer = setTimeout(() => {
       this.restartTimer = undefined
@@ -214,7 +261,7 @@ export class MatchService {
     }
     this.following = false
     this.state = next
-    this.publish({ type: 'reset', match: structuredClone(next) })
+    this.publishUpdate({ type: 'reset', match: structuredClone(next) })
     if (this.running) this.scheduleNextBall()
   }
 
@@ -234,7 +281,7 @@ export class MatchService {
       if (ball) ball.commentary = enhanced.text
       const entry = this.state.commentary.find(row => row.sequence === delivery.sequence)
       if (entry) entry.text = enhanced.text
-      this.publish({
+      this.publishUpdate({
         type: 'commentary-updated',
         match: structuredClone(this.state),
         delivery: structuredClone(delivery),
@@ -244,7 +291,7 @@ export class MatchService {
     }
   }
 
-  private publish(update: MatchUpdate): void {
+  private publishUpdate(update: MatchUpdate): void {
     for (const listener of this.listeners) {
       try {
         listener(update)

@@ -43,6 +43,7 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   `)
   await engine.exec(await migration('20261226010000_delivery_score'))
   await engine.exec(await migration('20261226190000_phase5_ai'))
+  await engine.exec(await migration('20261226190000_phase6_fan'))
   await prepareDatabase(db, logger)
   const old = await db.ball.findUniqueOrThrow({ where: { id: 'old2' } })
   assert.deepEqual(old.scoreAfter, { runs: 1, legalBalls: 1, wickets: 1 })
@@ -79,6 +80,13 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   const resumed = new MatchService(new PrismaEventStore(db), logger, 60000, 10)
   await resumed.initialize()
   assert.deepEqual(resumed.getMatch('demo'), final)
+  const fan = await db.user.create({ data: {
+    name: 'Test', email: 'pick@example.invalid', passwordHash: 'x'.repeat(60),
+  } })
+  const stalePick = await db.prediction.create({ data: {
+    userId: fan.id,
+    matchId: 'demo', runId: BigInt(final.runId), innings: 1, over: 20, bucket: 'LOW',
+  } })
   const reset = new Promise(resolve => resumed.subscribe(update => {
     if (update.type === 'reset') resolve()
   }))
@@ -86,6 +94,7 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   resumed.start()
   await reset
   await resumed.stop()
+  assert.equal((await db.prediction.findUniqueOrThrow({ where: { id: stalePick.id } })).status, 'cancelled')
   const next = await resumed.advance('six')
   assert.equal(next.sequence, 13)
   assert.equal(next.runId, final.runId + 1)
@@ -102,9 +111,6 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   assert.equal((await (await fetch(url + 0)).json()).data.length, 13)
   assert.deepEqual((await (await fetch(url + 13)).json()).data, [])
 
-  const fan = await db.user.create({ data: {
-    name: 'Test', email: 'pick@example.invalid', passwordHash: 'x'.repeat(60),
-  } })
   const pick = await db.prediction.create({ data: {
     userId: fan.id, matchId: 'demo', runId: BigInt(next.runId), innings: 1, over: 1, bucket: 'MID',
   } })
@@ -113,6 +119,7 @@ test('isolated PostgreSQL migrates old scores, rolls back, restores and serves o
   assert.equal(result.actualRuns, 8)
   assert.equal(result.correct, true)
   assert.equal(result.points, 10)
+  assert.equal((await db.prediction.findUniqueOrThrow({ where: { id: pick.id } })).status, 'settled')
   assert.equal(await db.predictionResult.count(), 1)
   assert.deepEqual(await store.initialize(final), resumed.getMatch('demo'))
   const later = await store.history('demo', final.revision)

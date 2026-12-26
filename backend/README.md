@@ -103,6 +103,22 @@ WHERE id = '<verified-user-uuid>' RETURNING id, email, role;
 
 To revoke admin access use `'fan'` instead. No signup field grants privileged access.
 
+## Phase 6 live fan features
+
+Authenticated fans can submit one virtual-points prediction for the next unstarted over. Settlements are atomic: the matching prediction row becomes `settled`, a unique `PredictionResult` records exactly one award, and reset/cancellation marks pending picks from the prior run as `cancelled`. Over and innings completion determine the actual bucket.
+
+Leaderboard rankings are deterministic. Each settled prediction contributes points, and users are ordered by points descending, correct predictions descending, settled predictions descending, streak descending and name ascending. The match and global leaderboard expose rank, total points, correct predictions, settled predictions, accuracy and current streak.
+
+Fan chat is match-specific and persisted in Neon. Public history includes approved messages only. Fast rule checks reject links, threats, hate/abusive terms and obvious spam; uncertain messages remain held when Gemini is unavailable. AI moderation is fail-closed and never blocks the cricket simulator. Repeated flooding and duplicate messages receive temporary restrictions. Reports and admin moderation use the existing JWT role system.
+
+The Phase 6 migration adds prediction status, chat moderation status, chat reports and temporary chat restrictions. It was applied to Neon without resetting or deleting existing data.
+
+Gemini was re-tested with the replacement key and returned `API_KEY_INVALID`, so live Gemini moderation remains pending. Deterministic moderation and AI fallback tests cover unavailable providers.
+
+Phase 6 WebSocket events are `prediction:window`, `prediction:settled`, `leaderboard:updated`, `chat:message` and `chat:moderation`. Chat messages are only broadcast after approval.
+
+The short post-Phase-6 Neon sample collected 18 committed deliveries. Write median was approximately 290.71 ms and P95 approximately 1090.93 ms; the median cadence was about 1.82 s. These values remain close to the Phase 5 normal-operation baseline, with transient write spikes observed during concurrent AI fallback attempts.
+
 ## Contract
 
 JSON responses use `{data}` or `{error:{code,message}}`. Only the demo match is currently simulated.
@@ -118,8 +134,17 @@ JSON responses use `{data}` or `{error:{code,message}}`. Only the demo match is 
 | GET /api/matches/:id/balls?since=0 | public | All cycles, strictly after the cursor, in ascending sequence order |
 | GET /api/matches/:id/commentary | public | Rule-based commentary |
 | POST /api/matches/:id/predictions | fan or admin | `{"over":2,"bucket":"6-10"}` |
+| GET /api/matches/:id/prediction-window | public | Eligible over, countdown and bucket options |
+| GET /api/matches/:id/predictions/history | fan or admin | Paginated prediction status and settlement result |
 | GET /api/matches/:id/leaderboard | public | Current-run rankings |
+| GET /api/leaderboard/global | public | Global settled-prediction rankings |
+| GET /api/me | fan or admin | User identity, initials and prediction statistics |
+| GET /api/me/stats | fan or admin | Points, rank, accuracy, streak and prediction totals |
+| POST /api/me/signout | fan or admin | Stateless sign-out acknowledgement |
 | POST /api/matches/:id/chat | fan or admin | `{"message":"Great shot!"}` |
+| GET /api/matches/:id/chat | public | Paginated approved match chat history |
+| POST /api/matches/:id/chat/:messageId/report | fan or admin | `{"reason":"Spam"}` |
+| POST /api/matches/:id/chat/:messageId/moderate | admin | `{"status":"approved","reason":"..."}` |
 | POST /api/matches/:id/ask | fan or admin | `{"question":"What is the score?"}` → scorecard answer |
 | GET /api/matches/:id/insights | public | Deterministic match statistics with optional AI explanation |
 | POST /api/matches/:id/simulate | admin | `{}` advances a ball, optional kind such as `"four"` |

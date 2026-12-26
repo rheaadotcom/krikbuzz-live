@@ -16,6 +16,9 @@ test('signup, login, server roles and fan contracts', async t => {
   const config = { JWT_SECRET: randomBytes(32).toString('hex'), JWT_EXPIRES_IN: '1d' }
   let account
   let prediction
+  const chats = []
+  const restrictions = []
+  const reports = []
   const db = {
     user: {
       create({ data }) {
@@ -34,9 +37,54 @@ test('signup, login, server roles and fan contracts', async t => {
         if (prediction) throw Object.assign(new Error(), { code: 'P2002' })
         prediction = data
       },
-      findMany: () => [{ user: account, result: { correct: true, points: 10 } }],
+      findMany: () => [{
+        id: randomUUID(), runId: 1n, innings: 1, over: 1, bucket: 'LOW', status: 'settled',
+        createdAt: new Date(), user: account, result: { actualRuns: 4, correct: true, points: 10 },
+      }],
+      count: () => 1,
     },
-    chatMessage: { create: ({ data }) => ({ ...data, id: randomUUID() }) },
+    chatMessage: {
+      create: ({ data }) => {
+        const row = { ...data, id: randomUUID(), createdAt: new Date(), user: account }
+        chats.push(row)
+        return row
+      },
+      findFirst: async ({ where }) => chats.find(row =>
+        (!where.id || row.id === where.id) &&
+        (!where.matchId || row.matchId === where.matchId) &&
+        (!where.userId || row.userId === where.userId) &&
+        (!where.createdAt || row.createdAt >= where.createdAt.gte) &&
+        (!where.message || row.message.toLowerCase() === where.message.equals.toLowerCase())
+      ) ?? null,
+      findMany: async ({ where }) => chats
+        .filter(row => row.matchId === where.matchId && row.status === where.status)
+        .map(row => ({ ...row, user: { name: row.user.name } })),
+      count: async ({ where }) => chats.filter(row =>
+        row.matchId === where.matchId && row.status === where.status &&
+        (!where.createdAt || row.createdAt >= where.createdAt.gte)
+      ).length,
+      update: async ({ where, data }) => {
+        const row = chats.find(item => item.id === where.id)
+        Object.assign(row, data)
+        return { ...row, user: { name: row.user.name } }
+      },
+    },
+    chatRestriction: {
+      findFirst: async ({ where }) => restrictions.find(row =>
+        row.userId === where.userId && row.expiresAt > where.expiresAt.gt
+      ) ?? null,
+      create: async ({ data }) => { restrictions.push(data); return data },
+    },
+    chatReport: {
+      create: async ({ data }) => {
+        if (reports.some(row => row.messageId === data.messageId && row.reporterId === data.reporterId)) {
+          throw Object.assign(new Error(), { code: 'P2002' })
+        }
+        const row = { ...data, id: randomUUID(), createdAt: new Date() }
+        reports.push(row)
+        return row
+      },
+    },
     aIConversation: {
       findMany: async () => [],
       createMany: () => ({ count: 2 }),
@@ -70,6 +118,9 @@ test('signup, login, server roles and fan contracts', async t => {
   const { token } = await post('auth/login', login, 200)
   assert.equal(jwt.verify(token, config.JWT_SECRET).sub, account.id)
   const path = 'matches/demo/'
+  const window = await (await fetch(base + path + 'prediction-window')).json()
+  assert.equal(window.data.over, 1)
+  assert.equal(window.data.locked, false)
   const expired = jwt.sign({ sub: account.id }, config.JWT_SECRET, {
     expiresIn: -1, issuer: 'krikbuzz-live', audience: 'krikbuzz-fans',
   })
@@ -81,7 +132,38 @@ test('signup, login, server roles and fan contracts', async t => {
   await post(path + 'predictions', pick, 201, token)
   assert.equal(prediction.bucket, 'LOW')
   await post(path + 'predictions', pick, 409, token)
-  assert.equal((await post(path + 'chat', { message: 'hello' }, 201, token)).author, 'Fan')
+  const hello = await post(path + 'chat', { message: 'hello' }, 201, token)
+  assert.equal(hello.author, 'Fan')
+  assert.equal(hello.status, 'approved')
+  const history = await (await fetch(base + path + 'chat?order=oldest&limit=5')).json()
+  assert.equal(history.data.items.length, 1)
+  assert.equal(history.data.items[0].author, 'Fan')
+  const predictionHistory = await (await fetch(base + path + 'predictions/history', {
+    headers: { authorization: 'Bearer ' + token },
+  })).json()
+  assert.equal(predictionHistory.data.items.length, 1)
+  assert.equal(predictionHistory.data.items[0].status, 'settled')
+  const global = (await (await fetch(base + 'leaderboard/global')).json()).data[0]
+  assert.equal(global.rank, 1)
+  assert.equal(global.settled, 1)
+  assert.equal(global.accuracy, 100)
+  assert.equal(global.streak, 1)
+  assert.equal((await (await fetch(base + 'me', { headers: { authorization: 'Bearer ' + token } })).json()).data.avatarInitials, 'F')
+  assert.equal((await (await fetch(base + 'me/stats', {
+    headers: { authorization: 'Bearer ' + token },
+  })).json()).data.rank, 1)
+  assert.equal((await post('me/signout', {}, 200, token)).signedOut, true)
+  assert.equal((await fetch(base + path + 'chat?limit=101')).status, 400)
+  await new Promise(resolve => setTimeout(resolve, 3_100))
+  await post(path + 'chat', { message: 'Visit https://example.invalid' }, 403, token)
+  await new Promise(resolve => setTimeout(resolve, 3_100))
+  const held = await post(path + 'chat', { message: 'Cheering with emoji 🏏' }, 202, token)
+  assert.equal(held.status, 'held')
+  await post(path + `chat/${held.id}/report`, { reason: 'Please review' }, 201, token)
+  account.role = 'admin'
+  await post(path + `chat/${held.id}/moderate`, { status: 'approved', reason: 'Reviewed' }, 200, token)
+  const approvedHistory = await (await fetch(base + path + 'chat?order=oldest')).json()
+  assert.equal(approvedHistory.data.total, 2)
   assert.equal((await post(path + 'ask', { question: 'score?' }, 200, token)).source, 'rule-based')
   assert.equal((await (await fetch(base + path + 'leaderboard')).json()).data[0].points, 10)
   account.role = 'admin'
