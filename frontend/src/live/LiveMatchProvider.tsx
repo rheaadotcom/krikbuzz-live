@@ -1,11 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { io } from 'socket.io-client'
+import { createMatchClient } from './contract'
 import { createOfflineDemo } from './fallback'
 import { LiveMatchContext } from './LiveMatchContext'
 import type {
   ApiResponse,
-  BallDelivery,
-  CommentaryEntry,
   ConnectionState,
   LiveMatch,
 } from './types'
@@ -28,31 +26,14 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
 
   useEffect(() => {
     const controller = new AbortController()
-    const socket = io(socketUrl, { autoConnect: false })
-    let offlineTimer: number | undefined
-
-    const setOfflineAfterDelay = () => {
-      if (offlineTimer !== undefined) window.clearTimeout(offlineTimer)
-      offlineTimer = window.setTimeout(() => {
-        if (!socket.connected) setConnection('offline')
-      }, 5_000)
-    }
+    let socket: WebSocket | undefined
+    let retry: number | undefined
+    let since = 0
+    let delay = 1000
     const acceptSnapshot = (snapshot: LiveMatch) => {
+      since = Math.max(since, snapshot.revision)
       setMatch(current => isNewer(snapshot, current) ? snapshot : current)
     }
-    const acceptBall = (delivery: BallDelivery) => {
-      setMatch(current => {
-        if (current.deliveries.some(ball => ball.id === delivery.id)) return current
-        return { ...current, deliveries: [...current.deliveries, delivery].slice(-120) }
-      })
-    }
-    const acceptCommentary = (entry: CommentaryEntry) => {
-      setMatch(current => {
-        if (current.commentary.some(comment => comment.id === entry.id)) return current
-        return { ...current, commentary: [...current.commentary, entry].slice(-120) }
-      })
-    }
-
     void fetch(`${apiBaseUrl}/api/matches/${encodeURIComponent(matchId)}`, {
       signal: controller.signal,
     }).then(async response => {
@@ -66,40 +47,37 @@ export function LiveMatchProvider({ children, matchId = 'demo' }: {
       setConnection(current => current === 'connected' ? current : 'offline')
     })
 
-    socket.on('connect', () => {
-      if (offlineTimer !== undefined) window.clearTimeout(offlineTimer)
-      setError(null)
-      setConnection('connected')
-      socket.emit('match:join', { matchId })
-    })
-    socket.on('disconnect', reason => {
-      setConnection('reconnecting')
-      setError(reason)
-      setOfflineAfterDelay()
-      if (reason === 'io server disconnect') socket.connect()
-    })
-    socket.on('connect_error', connectError => {
-      setError(connectError.message)
-      setConnection('reconnecting')
-      setOfflineAfterDelay()
-    })
-    socket.on('match:snapshot', acceptSnapshot)
-    socket.on('score:update', acceptSnapshot)
-    socket.on('ball:update', acceptBall)
-    socket.on('commentary:update', acceptCommentary)
-    socket.on('innings:complete', acceptSnapshot)
-    socket.on('match:complete', acceptSnapshot)
-    socket.on('match:error', (matchError: { message?: string }) => {
-      setError(matchError.message ?? 'The match subscription failed')
-    })
-    socket.connect()
-
+    function connect() {
+      const stream = createMatchClient(socketUrl || window.location.origin).match(matchId).connect(since)
+      socket = stream
+      stream.onmessage = event => {
+        if (controller.signal.aborted) return
+        try {
+          const { type, data } = JSON.parse(event.data)
+          if (['match:snapshot', 'score:update', 'innings:complete', 'match:complete'].includes(type)) {
+            acceptSnapshot(data)
+            setConnection('connected')
+            setError(null)
+            delay = 1000
+          }
+        } catch {
+          stream.close()
+        }
+      }
+      stream.onclose = () => {
+        if (controller.signal.aborted) return
+        setConnection(delay >= 4000 ? 'offline' : 'reconnecting')
+        setError('Match connection interrupted')
+        retry = window.setTimeout(connect, delay)
+        delay = Math.min(delay * 2, 15000)
+      }
+    }
+    const start = window.setTimeout(connect, 0)
     return () => {
       controller.abort()
-      if (offlineTimer !== undefined) window.clearTimeout(offlineTimer)
-      socket.emit('match:leave', { matchId })
-      socket.removeAllListeners()
-      socket.disconnect()
+      window.clearTimeout(start)
+      window.clearTimeout(retry)
+      socket?.close()
     }
   }, [matchId])
 

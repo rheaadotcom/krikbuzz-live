@@ -36,7 +36,7 @@ export function createMatchClient(origin: string, request: typeof fetch = fetch)
         simulate: () => api<unknown>(path + '/simulate', {}),
         connect(since: number) {
           const url = new URL('/ws', origin)
-          url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+          url.protocol = ['https:', 'wss:'].includes(url.protocol) ? 'wss:' : 'ws:'
           url.search = new URLSearchParams({ matchId: id, since: String(since) }).toString()
           return new WebSocket(url)
         },
