@@ -9,7 +9,10 @@ import type { MatchState } from '../types/match.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { sendData } from '../utils/apiResponse.js'
 import { AIService } from '../services/ai/aiService.js'
+import type { MatchInsight } from '../services/ai/aiService.js'
 import { randomUUID } from 'node:crypto'
+import type { Logger } from 'pino'
+import { errorDetails } from '../utils/errors.js'
 
 export interface AccountContext {
   db: PrismaClient
@@ -125,7 +128,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void>): RequestHand
   }
 }
 
-export function accountRoutes({ db, config, ai }: AccountContext, matches: MatchService) {
+export function accountRoutes({ db, config, ai }: AccountContext, matches: MatchService, logger: Logger) {
   const router = Router()
   const tokenOptions = { issuer: 'krikbuzz-live', audience: 'krikbuzz-fans' }
   const issue = (id: string) => jwt.sign({ jti: randomUUID() }, config.JWT_SECRET, {
@@ -204,9 +207,15 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
 
   router.get('/matches/:id/insights', handle(async (req, res) => {
     const match = current(req)
-    const insight = ai
-      ? await ai.insight(match)
-      : await new AIService({ AI_ENABLED: false } as AppConfig).insight(match)
+    let insight: MatchInsight
+    try {
+      insight = ai
+        ? await ai.insight(match)
+        : await new AIService({ AI_ENABLED: false } as AppConfig).insight(match)
+    } catch (error) {
+      logger.warn(errorDetails(error), 'AI match insight failed; using deterministic fallback')
+      insight = await new AIService({ AI_ENABLED: false } as AppConfig).insight(match)
+    }
     await db.aIInsight.upsert({
       where: {
         matchId_runId_revision_kind: {
@@ -414,7 +423,9 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
         if (advisory?.decision === 'reject') {
           decision = { decision: 'hold', reason: 'AI-assisted review flagged this message for moderator review.' }
         }
-      } catch { /* Fail closed to held. */ }
+      } catch (error) {
+        logger.warn(errorDetails(error), 'AI chat moderation failed; holding message for review')
+      }
     }
     const status = decision.decision === 'approve' ? 'approved'
       : decision.decision === 'reject' ? 'rejected' : 'held'
@@ -503,9 +514,15 @@ export function accountRoutes({ db, config, ai }: AccountContext, matches: Match
     let answer: string
     let source: 'gemini' | 'rule-based'
     if (ai?.isAvailable) {
-      const generated = await ai.ask(question, match, history)
-      answer = generated?.text ?? ''
-      source = generated ? 'gemini' : 'rule-based'
+      try {
+        const generated = await ai.ask(question, match, history)
+        answer = generated?.text ?? ''
+        source = generated ? 'gemini' : 'rule-based'
+      } catch (error) {
+        logger.warn(errorDetails(error), 'AI match question failed; using rule-based fallback')
+        answer = ''
+        source = 'rule-based'
+      }
     } else {
       answer = ''
       source = 'rule-based'

@@ -29,7 +29,7 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 | SIMULATION_RESTART_MS | Delay to show a result, default `15000`, range 0–60000. |
 | AI_PROVIDER | AI provider name. Supported now: `gemini`; use `mock` for provider-free tests. |
 | GEMINI_API_KEY | Server-only Gemini API key. Never expose it to the frontend. |
-| GEMINI_MODEL | Gemini text model, default `gemini-2.5-flash`. |
+| GEMINI_MODEL | Gemini text model, default `gemini-3.5-flash-lite`. |
 | AI_ENABLED | Set `true` to call Gemini; `false` uses deterministic/rule-based fallbacks. |
 | AI_TIMEOUT_MS | Gemini request timeout, default `10000`, range 500–30000. |
 
@@ -72,7 +72,7 @@ An existing Neon smoke run produced 166 automatic-delivery write samples. The wr
 
 Phase 5 uses the official `@google/genai` JavaScript SDK behind a modular `AIService`. Gemini can generate enhanced delivery commentary, match insights and grounded Ask the Match answers. The simulator and immediate commentary do not wait for AI: deliveries are persisted and broadcast first, then significant events are processed asynchronously.
 
-The configured Gemini key was tested directly and returned `API_KEY_INVALID`, so real provider verification is pending. `AI_ENABLED=false` remains the safe default for fallback. Mock/provider-free tests cover unavailable keys, deterministic insight generation and rule-based Ask answers.
+The backend loads `.env` using `dotenv`; inherited process environment values take precedence over file values. On 2026-12-27 the configured key returned HTTP 200 from Google's models endpoint, which listed `gemini-3.5-flash-lite` with `generateContent` support. Live text generation was then verified for simulator commentary, Ask the Match, match insights and chat moderation using that model. The AI moderation parser accepts Gemini's JSON response wrapped in a Markdown code fence. AI is enabled in local, example and Render configuration; deterministic/rule-based fallbacks remain active whenever Gemini is unavailable or returns an unusable response. Mock/provider-free tests cover those fallback paths.
 
 The Phase 5 migration adds AI metadata to existing commentary rows, plus `AIConversation` and `AIInsight` tables. It passed isolated PGlite/PostgreSQL migration testing and was deployed non-destructively to Neon; migration status is up to date.
 
@@ -190,6 +190,6 @@ Set `CLIENT_ORIGIN` in Render to the exact verified HTTPS Vercel origin. Configu
 
 Neon migrations run through `npm run db:deploy`, using `DIRECT_URL`; reset commands must never be used. The backend acquires a PostgreSQL advisory lock before starting the simulator, preventing concurrent instances from advancing the same demo match.
 
-The current Gemini key is invalid. Live commentary, Ask the Match and moderation fall back deterministically while `AI_ENABLED=false`. Replace the key in the Render environment and set `AI_ENABLED=true` only after a successful provider request.
+The configured Gemini key was verified with both the models endpoint and actual `generateContent` requests using `gemini-3.5-flash-lite`. The simulator's asynchronous commentary update, Ask the Match, match insight, and chat moderation all returned Gemini-tagged responses. A regression test covers fenced moderation JSON and malformed output; backend tests, build, lint and Prisma validation passed (27 tests). Keep the key server-side only. If generation fails, the backend logs a sanitized warning and retains its deterministic/rule-based or held-for-review fallback.
 
 The public deployment URLs are not claimed until Vercel and Render are connected, built and verified over HTTPS/WSS.

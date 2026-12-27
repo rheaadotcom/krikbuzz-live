@@ -20,6 +20,12 @@ test('signup, login, server roles and fan contracts', async t => {
   const restrictions = []
   const reports = []
   const revocations = new Set()
+  const ai = {
+    isAvailable: false,
+    ask: async () => { throw new Error('Simulated Gemini failure') },
+    insight: async () => { throw new Error('Simulated Gemini failure') },
+    moderate: async () => { throw new Error('Simulated Gemini failure') },
+  }
   const db = {
     user: {
       create({ data }) {
@@ -103,7 +109,7 @@ test('signup, login, server roles and fan contracts', async t => {
       create: async ({ data }) => { revocations.add(data.jti); return data },
     },
   }
-  const server = createApp(matches, logger, 'http://localhost:5173', { db, config }).listen(0, '127.0.0.1')
+  const server = createApp(matches, logger, 'http://localhost:5173', { db, config, ai }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port + '/api/'
@@ -166,14 +172,17 @@ test('signup, login, server roles and fan contracts', async t => {
   await new Promise(resolve => setTimeout(resolve, 3_100))
   await post(path + 'chat', { message: 'Visit https://example.invalid' }, 403, token)
   await new Promise(resolve => setTimeout(resolve, 3_100))
+  ai.isAvailable = true
   const held = await post(path + 'chat', { message: 'Cheering with emoji 🏏' }, 202, token)
   assert.equal(held.status, 'held')
+  const insight = await (await fetch(base + path + 'insights')).json()
+  assert.equal(insight.data.provider, 'rule-based')
+  assert.equal((await post(path + 'ask', { question: 'score?' }, 200, token)).source, 'rule-based')
   await post(path + `chat/${held.id}/report`, { reason: 'Please review' }, 201, token)
   account.role = 'admin'
   await post(path + `chat/${held.id}/moderate`, { status: 'approved', reason: 'Reviewed' }, 200, token)
   const approvedHistory = await (await fetch(base + path + 'chat?order=oldest')).json()
   assert.equal(approvedHistory.data.total, 2)
-  assert.equal((await post(path + 'ask', { question: 'score?' }, 200, token)).source, 'rule-based')
   assert.equal((await (await fetch(base + path + 'leaderboard')).json()).data[0].points, 10)
   account.role = 'admin'
   await post(path + 'simulate', { kind: 'four' }, 200, token)

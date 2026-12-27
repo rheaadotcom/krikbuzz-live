@@ -76,7 +76,7 @@ export function createApp(
   app.use(requestLogger(logger))
   app.get('/api/health', healthController(matches))
   app.use('/api/matches', createMatchRouter(matches))
-  if (accounts) app.use('/api', accountRoutes(accounts, matches))
+  if (accounts) app.use('/api', accountRoutes(accounts, matches, logger))
   app.use(notFoundHandler())
   app.use(createErrorHandler(logger))
 

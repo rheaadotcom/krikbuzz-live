@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AIService } from '../dist/services/ai/aiService.js'
+import { AIService, parseModerationResponse } from '../dist/services/ai/aiService.js'
 import { applyDelivery, createDemoMatch } from '../dist/services/matchEngine.js'
 
 test('AI commentary selects significant events and keeps mock/rule fallback available', async () => {
@@ -32,4 +32,15 @@ test('AI answers are grounded and unavailable match facts are not invented', asy
   const match = createDemoMatch(52)
   const result = await ai.ask('Who is winning?', match, [])
   assert.equal(result, null)
+})
+
+test('AI moderation parses Gemini JSON code fences and rejects malformed output', () => {
+  const result = parseModerationResponse('```json\n{"decision":"hold","reason":"Needs review"}\n```', 'gemini-3.5-flash-lite')
+  assert.deepEqual(result, {
+    decision: 'hold',
+    reason: 'Needs review',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+  })
+  assert.equal(parseModerationResponse('not JSON', 'gemini-3.5-flash-lite'), null)
 })
